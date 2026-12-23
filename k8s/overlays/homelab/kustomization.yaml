@@ -1,0 +1,55 @@
+# Homelab overlay, applied by Flux from github.com/kwehen/comfuel-demo (branch main,
+# path k8s/overlays/homelab). Talos + Longhorn + MetalLB + External Secrets.
+# Uses the existing Datadog Agent in namespace monitoring (no second agent here).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - external-secrets.yaml
+  - loadbalancers.yaml
+# vision-gateway is not listed: its full image reference lives in vision-gateway-version.yaml.
+images:
+  - name: comfuel/chaos-controller
+    newName: registry.home.kamau.cloud/comfuel/chaos-controller
+  - name: comfuel/quality-orchestrator
+    newName: registry.home.kamau.cloud/comfuel/quality-orchestrator
+  - name: comfuel/image-store
+    newName: registry.home.kamau.cloud/comfuel/image-store
+  - name: comfuel/correlation-db-api
+    newName: registry.home.kamau.cloud/comfuel/correlation-db-api
+  - name: comfuel/label-printer-sim
+    newName: registry.home.kamau.cloud/comfuel/label-printer-sim
+  - name: comfuel/plc-sim
+    newName: registry.home.kamau.cloud/comfuel/plc-sim
+  - name: comfuel/reporting-service
+    newName: registry.home.kamau.cloud/comfuel/reporting-service
+  - name: comfuel/retention-job
+    newName: registry.home.kamau.cloud/comfuel/retention-job
+  - name: comfuel/load-generator
+    newName: registry.home.kamau.cloud/comfuel/load-generator
+patches:
+  - path: storage.yaml
+  - path: vision-gateway-version.yaml
+  # Traces go to the Agent Service on 8126 and DogStatsD to the same host on 8125.
+  # The Service uses internalTrafficPolicy Local, so each pod talks to its own node's Agent.
+  - target:
+      kind: Deployment
+      labelSelector: comfuel.io/apm=enabled
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {"name": "DD_AGENT_HOST", "value": "datadog-agent.monitoring.svc.cluster.local"}
+  - target:
+      kind: CronJob
+      labelSelector: comfuel.io/apm=enabled
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+        value: {"name": "DD_AGENT_HOST", "value": "datadog-agent.monitoring.svc.cluster.local"}
+  - target:
+      kind: Job
+      labelSelector: comfuel.io/apm=enabled
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {"name": "DD_AGENT_HOST", "value": "datadog-agent.monitoring.svc.cluster.local"}

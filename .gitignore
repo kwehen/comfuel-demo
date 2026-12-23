@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+k8s/overlays/.check-*/
+*.env
+!*.env.example
+
+# Original build spec (kept private)
+docs/SPEC.md

@@ -1,0 +1,282 @@
+# retention-job: archive and retention compliance run every 5 minutes (demo mode).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: retention-job
+  labels:
+    app.kubernetes.io/name: retention-job
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: retention-job
+    tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 240
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: retention-job
+            tags.datadoghq.com/env: demo
+            tags.datadoghq.com/service: retention-job
+            tags.datadoghq.com/version: "1.0.0"
+            admission.datadoghq.com/enabled: "false"
+          annotations:
+            ad.datadoghq.com/retention-job.logs: '[{"source":"python","service":"retention-job"}]'
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: retention-job
+              image: comfuel/retention-job:1.0.0
+              imagePullPolicy: IfNotPresent
+              envFrom:
+                - configMapRef:
+                    name: comfuel-config
+              env:
+                - name: DD_ENV
+                  value: demo
+                - name: DD_SERVICE
+                  value: retention-job
+                - name: DD_VERSION
+                  value: "1.0.0"
+                - name: DD_ENTITY_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.uid
+                - name: DD_LOGS_INJECTION
+                  value: "true"
+                - name: DD_RUNTIME_METRICS_ENABLED
+                  value: "true"
+                - name: DD_PROFILING_ENABLED
+                  value: "true"
+                - name: DD_TRACE_SAMPLE_RATE
+                  value: "1.0"
+                - name: DD_TRACE_SAMPLING_RULES
+                  value: '[{"sample_rate":1.0}]'
+                - name: DD_TRACE_STARTUP_LOGS
+                  value: "false"
+                - name: POSTGRES_USER
+                  valueFrom:
+                    secretKeyRef: {name: comfuel-secrets, key: POSTGRES_USER}
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: comfuel-secrets, key: POSTGRES_PASSWORD}
+                - name: MINIO_ROOT_USER
+                  valueFrom:
+                    secretKeyRef: {name: comfuel-secrets, key: MINIO_ROOT_USER}
+                - name: MINIO_ROOT_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: comfuel-secrets, key: MINIO_ROOT_PASSWORD}
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 96Mi
+                limits:
+                  cpu: 300m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+---
+# seed-history: one-off backfill of 20,000 historical records (idempotent; skips if already seeded).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed-history
+  annotations:
+    # Job specs are immutable; lets Flux recreate the Job when its spec changes.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  labels:
+    app.kubernetes.io/name: seed-history
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: seed-history
+    tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seed-history
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/service: seed-history
+        tags.datadoghq.com/version: "1.0.0"
+        admission.datadoghq.com/enabled: "false"
+      annotations:
+        ad.datadoghq.com/seed-history.logs: '[{"source":"python","service":"seed-history"}]'
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed-history
+          image: comfuel/retention-job:1.0.0
+          imagePullPolicy: IfNotPresent
+          command: ["ddtrace-run", "python", "seed_history.py"]
+          envFrom:
+            - configMapRef:
+                name: comfuel-config
+          env:
+            - name: DD_ENV
+              value: demo
+            - name: DD_SERVICE
+              value: seed-history
+            - name: DD_VERSION
+              value: "1.0.0"
+            - name: DD_ENTITY_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DD_LOGS_INJECTION
+              value: "true"
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: "true"
+            - name: DD_PROFILING_ENABLED
+              value: "true"
+            - name: DD_TRACE_SAMPLE_RATE
+              value: "1.0"
+            - name: DD_TRACE_SAMPLING_RULES
+              value: '[{"sample_rate":1.0}]'
+            - name: DD_TRACE_STARTUP_LOGS
+              value: "false"
+            - name: DD_TRACE_BOTOCORE_ENABLED   # thousands of archive uploads; keep the trace small
+              value: "false"
+            - name: SEED_RECORDS
+              value: "20000"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: comfuel-secrets, key: POSTGRES_USER}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: comfuel-secrets, key: POSTGRES_PASSWORD}
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef: {name: comfuel-secrets, key: MINIO_ROOT_USER}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: comfuel-secrets, key: MINIO_ROOT_PASSWORD}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# postgres-dbm-setup: re-applies the Datadog DBM user and grants. Needed when the
+# Postgres volume existed before the initdb script; safe to run any number of times.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-dbm-setup
+  annotations:
+    # Job specs are immutable; lets Flux recreate the Job when its spec changes.
+    kustomize.toolkit.fluxcd.io/force: enabled
+  labels:
+    app.kubernetes.io/name: postgres-dbm-setup
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres-dbm-setup
+        admission.datadoghq.com/enabled: "false"
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dbm-setup
+          image: postgres:17.12
+          imagePullPolicy: IfNotPresent
+          command:
+            - bash
+            - -c
+            - until pg_isready -h "$PGHOST" -U "$POSTGRES_USER"; do sleep 3; done; exec bash /scripts/datadog-dbm-setup.sh
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: POSTGRES_DB
+              value: comfuel
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: comfuel-secrets, key: POSTGRES_USER}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: comfuel-secrets, key: POSTGRES_PASSWORD}
+            - name: DD_POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: comfuel-secrets, key: DD_POSTGRES_PASSWORD}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: postgres-initdb
+            defaultMode: 0555

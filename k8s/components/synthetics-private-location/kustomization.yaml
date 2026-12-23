@@ -1,0 +1,17 @@
+# Optional: a Datadog Synthetics private location worker running inside the
+# comfuel namespace, so API/TCP tests can target ClusterIP DNS names
+# (http://chaos-controller.comfuel.svc:8080/healthz, image-store.comfuel.svc:2121, ...).
+#
+# Not enabled by default. To turn it on:
+#   1. Create the private location in Datadog and download its JSON config.
+#      Set "enableDefaultBlockedIpRanges": false (or list allowedIPRanges) so it can
+#      reach private and cluster addresses.
+#   2. Store it as Secret synthetics-private-location, key config.json, in namespace comfuel
+#      (for example through a new Vault property and ExternalSecret).
+#   3. Add to k8s/overlays/homelab/kustomization.yaml:
+#        components:
+#          - ../../components/synthetics-private-location
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - deployment.yaml

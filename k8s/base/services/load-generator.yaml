@@ -1,0 +1,332 @@
+# load-generator for toledo: one instance per plant, 2 lines each.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator-toledo
+  labels:
+    app.kubernetes.io/name: load-generator
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: load-generator
+    tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
+    app.kubernetes.io/instance: load-generator-toledo
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: load-generator-toledo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: load-generator
+        app.kubernetes.io/instance: load-generator-toledo
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/service: load-generator
+        tags.datadoghq.com/version: "1.0.0"
+        # Tracing is configured with ddtrace-run in the image; keep cluster SSI from injecting a second tracer.
+        admission.datadoghq.com/enabled: "false"
+      annotations:
+        ad.datadoghq.com/load-generator.logs: '[{"source":"python","service":"load-generator"}]'
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: load-generator
+          image: comfuel/load-generator:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: comfuel-config
+          env:
+            - name: DD_ENV
+              value: demo
+            - name: DD_SERVICE
+              value: load-generator
+            - name: DD_VERSION
+              value: "1.0.0"
+            - name: DD_ENTITY_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DD_LOGS_INJECTION
+              value: "true"
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: "true"
+            - name: DD_PROFILING_ENABLED
+              value: "true"
+            - name: DD_TRACE_SAMPLE_RATE
+              value: "1.0"
+            - name: DD_TRACE_SAMPLING_RULES
+              value: '[{"sample_rate":1.0}]'
+            - name: DD_TRACE_STARTUP_LOGS
+              value: "false"
+            - name: PLANTS
+              value: toledo
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# load-generator for fort-wayne: one instance per plant, 2 lines each.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator-fort-wayne
+  labels:
+    app.kubernetes.io/name: load-generator
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: load-generator
+    tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
+    app.kubernetes.io/instance: load-generator-fort-wayne
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: load-generator-fort-wayne
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: load-generator
+        app.kubernetes.io/instance: load-generator-fort-wayne
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/service: load-generator
+        tags.datadoghq.com/version: "1.0.0"
+        # Tracing is configured with ddtrace-run in the image; keep cluster SSI from injecting a second tracer.
+        admission.datadoghq.com/enabled: "false"
+      annotations:
+        ad.datadoghq.com/load-generator.logs: '[{"source":"python","service":"load-generator"}]'
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: load-generator
+          image: comfuel/load-generator:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: comfuel-config
+          env:
+            - name: DD_ENV
+              value: demo
+            - name: DD_SERVICE
+              value: load-generator
+            - name: DD_VERSION
+              value: "1.0.0"
+            - name: DD_ENTITY_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DD_LOGS_INJECTION
+              value: "true"
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: "true"
+            - name: DD_PROFILING_ENABLED
+              value: "true"
+            - name: DD_TRACE_SAMPLE_RATE
+              value: "1.0"
+            - name: DD_TRACE_SAMPLING_RULES
+              value: '[{"sample_rate":1.0}]'
+            - name: DD_TRACE_STARTUP_LOGS
+              value: "false"
+            - name: PLANTS
+              value: fort-wayne
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# load-generator for kalamazoo: one instance per plant, 2 lines each.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator-kalamazoo
+  labels:
+    app.kubernetes.io/name: load-generator
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: load-generator
+    tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
+    app.kubernetes.io/instance: load-generator-kalamazoo
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: load-generator-kalamazoo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: load-generator
+        app.kubernetes.io/instance: load-generator-kalamazoo
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/service: load-generator
+        tags.datadoghq.com/version: "1.0.0"
+        # Tracing is configured with ddtrace-run in the image; keep cluster SSI from injecting a second tracer.
+        admission.datadoghq.com/enabled: "false"
+      annotations:
+        ad.datadoghq.com/load-generator.logs: '[{"source":"python","service":"load-generator"}]'
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: load-generator
+          image: comfuel/load-generator:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: comfuel-config
+          env:
+            - name: DD_ENV
+              value: demo
+            - name: DD_SERVICE
+              value: load-generator
+            - name: DD_VERSION
+              value: "1.0.0"
+            - name: DD_ENTITY_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DD_LOGS_INJECTION
+              value: "true"
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: "true"
+            - name: DD_PROFILING_ENABLED
+              value: "true"
+            - name: DD_TRACE_SAMPLE_RATE
+              value: "1.0"
+            - name: DD_TRACE_SAMPLING_RULES
+              value: '[{"sample_rate":1.0}]'
+            - name: DD_TRACE_STARTUP_LOGS
+              value: "false"
+            - name: PLANTS
+              value: kalamazoo
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

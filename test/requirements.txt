@@ -1,0 +1,3 @@
+# Host-side requirements for test/check_manifests.py (kubectl must be on PATH).
+# The smoke test itself runs inside containers and needs only Docker.
+pyyaml==6.0.5

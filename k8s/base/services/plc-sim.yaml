@@ -1,0 +1,128 @@
+# plc-sim: line PLC tags; OpenMetrics on 9100 scraped by the Agent's openmetrics check.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plc-sim
+  labels:
+    app.kubernetes.io/name: plc-sim
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: plc-sim
+    tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: plc-sim
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: plc-sim
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/service: plc-sim
+        tags.datadoghq.com/version: "1.0.0"
+        # Tracing is configured with ddtrace-run in the image; keep cluster SSI from injecting a second tracer.
+        admission.datadoghq.com/enabled: "false"
+      annotations:
+        ad.datadoghq.com/plc-sim.logs: '[{"source":"python","service":"plc-sim"}]'
+        ad.datadoghq.com/plc-sim.checks: |
+          {"openmetrics": {"init_config": {}, "instances": [{"openmetrics_endpoint": "http://%%host%%:9100/metrics", "namespace": "comfuel", "metrics": [{"comfuel_plc_line_speed_tanks_per_min": "plc.line_speed_tanks_per_min"}, {"comfuel_plc_fault_code": "plc.fault_code"}, {"comfuel_plc_cycle_time_seconds": "plc.cycle_time_seconds"}, {"comfuel_plc_estop": "plc.estop"}, {"comfuel_plc_estop_total": "plc.estop"}, {"comfuel_plc_temperature_c": "plc.temperature_c"}]}]}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: plc-sim
+          image: comfuel/plc-sim:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: metrics
+              containerPort: 9100
+          envFrom:
+            - configMapRef:
+                name: comfuel-config
+          env:
+            - name: DD_ENV
+              value: demo
+            - name: DD_SERVICE
+              value: plc-sim
+            - name: DD_VERSION
+              value: "1.0.0"
+            - name: DD_ENTITY_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DD_LOGS_INJECTION
+              value: "true"
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: "true"
+            - name: DD_PROFILING_ENABLED
+              value: "true"
+            - name: DD_TRACE_SAMPLE_RATE
+              value: "1.0"
+            - name: DD_TRACE_SAMPLING_RULES
+              value: '[{"sample_rate":1.0}]'
+            - name: DD_TRACE_STARTUP_LOGS
+              value: "false"
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plc-sim
+  labels:
+    app.kubernetes.io/name: plc-sim
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: plc-sim
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: metrics
+      port: 9100
+      targetPort: metrics

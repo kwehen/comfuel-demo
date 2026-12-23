@@ -1,0 +1,196 @@
+# Local integration smoke test (make smoke / test/smoke.sh).
+# Runs the full stack with the Datadog APM test agent as the trace receiver
+# and a tiny UDP sink recording DogStatsD packets. No host ports are published.
+name: comfuel-smoke
+
+x-dd-env: &dd-env
+  DD_ENV: demo
+  DD_TRACE_AGENT_URL: http://testagent:8126
+  DD_DOGSTATSD_URL: udp://statsd:8125
+  DD_LOGS_INJECTION: "true"
+  DD_RUNTIME_METRICS_ENABLED: "true"
+  DD_PROFILING_ENABLED: "true"
+  DD_TRACE_SAMPLE_RATE: "1.0"
+  DD_TRACE_SAMPLING_RULES: '[{"sample_rate":1.0}]'
+  DD_TRACE_STARTUP_LOGS: "false"
+  DD_INSTRUMENTATION_TELEMETRY_ENABLED: "false"
+  CHAOS_URL: http://chaos-controller:8080
+  CHAOS_POLL_SECONDS: "2"
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: comfuel
+  POSTGRES_USER: comfuel
+  POSTGRES_PASSWORD: smoke-only-password
+  MINIO_ROOT_USER: comfuel-smoke
+  MINIO_ROOT_PASSWORD: smoke-only-minio-password
+  S3_ENDPOINT: http://minio:9000
+  VISION_URL: http://vision-gateway:8080
+  IMAGE_STORE_URL: http://image-store:8080
+  CORRELATION_URL: http://correlation-db-api:8080
+  ORCHESTRATOR_URL: http://quality-orchestrator:8080
+  REPORTING_URL: http://reporting-service:8080
+  PRINTER_URL: http://label-printer-sim:8080
+
+x-py: &py
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  depends_on: [statsd, testagent]
+
+services:
+  postgres:
+    image: postgres:17.12
+    user: "999:999"
+    command: >-
+      postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all
+      -c track_activity_query_size=4096 -c track_io_timing=on
+    environment:
+      POSTGRES_DB: comfuel
+      POSTGRES_USER: comfuel
+      POSTGRES_PASSWORD: smoke-only-password
+      DD_POSTGRES_PASSWORD: smoke-only-datadog-password
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../k8s/base/postgres/datadog-dbm-setup.sh:/docker-entrypoint-initdb.d/10-datadog-dbm-setup.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "comfuel", "-d", "comfuel"]
+      interval: 3s
+      retries: 30
+
+  # Same command as the k8s postgres-dbm-setup Job: proves the script is idempotent.
+  postgres-dbm-setup:
+    image: postgres:17.12
+    user: "999:999"
+    entrypoint: ["/bin/bash", "/scripts/datadog-dbm-setup.sh"]
+    environment:
+      PGHOST: postgres
+      PGPASSWORD: smoke-only-password
+      POSTGRES_USER: comfuel
+      POSTGRES_DB: comfuel
+      DD_POSTGRES_PASSWORD: smoke-only-datadog-password
+    volumes:
+      - ../k8s/base/postgres/datadog-dbm-setup.sh:/scripts/datadog-dbm-setup.sh:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    user: "1000:1000"
+    command: ["minio", "server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: comfuel-smoke
+      MINIO_ROOT_PASSWORD: smoke-only-minio-password
+    tmpfs: ["/data:uid=1000,gid=1000"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 3s
+      retries: 30
+
+  testagent:
+    image: ghcr.io/datadog/dd-apm-test-agent/ddapm-test-agent:latest
+    environment:
+      PORT: "8126"
+      LOG_LEVEL: WARNING
+      ENABLED_CHECKS: ""
+
+  statsd:
+    image: python:3.12.16-slim-trixie
+    user: "10001:10001"
+    command: ["python", "-u", "/test/statsd_sink.py"]
+    volumes: ["./statsd_sink.py:/test/statsd_sink.py:ro"]
+
+  chaos-controller:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/chaos-controller:1.0.0
+    environment: {<<: *dd-env, DD_SERVICE: chaos-controller, DD_VERSION: 1.0.0}
+
+  vision-gateway:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/vision-gateway:${VISION_VERSION:-2.4.0}
+    environment: {<<: *dd-env, DD_SERVICE: vision-gateway, DD_VERSION: "${VISION_VERSION:-2.4.0}"}
+
+  correlation-db-api:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/correlation-db-api:1.0.0
+    environment: {<<: *dd-env, DD_SERVICE: correlation-db-api, DD_VERSION: 1.0.0, LINE_EVAL_SECONDS: "2"}
+    depends_on:
+      postgres: {condition: service_healthy}
+      statsd: {condition: service_started}
+      testagent: {condition: service_started}
+
+  image-store:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/image-store:1.0.0
+    environment: {<<: *dd-env, DD_SERVICE: image-store, DD_VERSION: 1.0.0}
+    depends_on:
+      minio: {condition: service_healthy}
+      statsd: {condition: service_started}
+      testagent: {condition: service_started}
+
+  quality-orchestrator:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/quality-orchestrator:1.0.0
+    environment: {<<: *dd-env, DD_SERVICE: quality-orchestrator, DD_VERSION: 1.0.0, AUDIT_LOG_PATH: /audit/audit.log}
+    volumes: ["audit:/audit"]
+
+  audit-shipper:
+    image: busybox:1.37.0
+    user: "10001:10001"
+    read_only: true
+    command: ["sh", "-c", "until [ -f /audit/audit.log ]; do sleep 1; done; exec tail -n +1 -F /audit/audit.log"]
+    volumes: ["audit:/audit:ro"]
+    depends_on: [quality-orchestrator]
+
+  label-printer-sim:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/label-printer-sim:1.0.0
+    environment: {<<: *dd-env, DD_SERVICE: label-printer-sim, DD_VERSION: 1.0.0, PRINTER_TICK_SECONDS: "1"}
+
+  plc-sim:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/plc-sim:1.0.0
+    environment: {<<: *dd-env, DD_SERVICE: plc-sim, DD_VERSION: 1.0.0, PLC_TICK_SECONDS: "1"}
+
+  reporting-service:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/reporting-service:1.0.0
+    environment: {<<: *dd-env, DD_SERVICE: reporting-service, DD_VERSION: 1.0.0}
+
+  load-generator:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/load-generator:1.0.0
+    environment:
+      <<: *dd-env
+      DD_SERVICE: load-generator
+      DD_VERSION: 1.0.0
+      TANKS_PER_MINUTE: "10"
+      REPORT_EVERY_N_TANKS: "3"
+      DAILY_REPORT_SECONDS: "20"
+
+  # Runs a retention pass every 15 s (the CronJob runs every 5 minutes in k8s).
+  retention-job:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/retention-job:1.0.0
+    environment: {<<: *dd-env, DD_SERVICE: retention-job, DD_VERSION: 1.0.0, ARCHIVE_AFTER_MINUTES: "0"}
+    entrypoint: ["sh", "-c", "while true; do ddtrace-run python retention.py; sleep 15; done"]
+
+  seed-history:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/retention-job:1.0.0
+    profiles: [jobs]
+    environment: {<<: *dd-env, DD_SERVICE: seed-history, DD_VERSION: 1.0.0, DD_TRACE_BOTOCORE_ENABLED: "false"}
+    command: ["ddtrace-run", "python", "seed_history.py"]
+
+  # Test runner: reuses the plc-sim image (httpx + prometheus_client), no tracer.
+  runner:
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/plc-sim:1.0.0
+    profiles: [jobs]
+    read_only: true
+    environment: {PYTHONPATH: /app}
+    entrypoint: ["python", "-u", "/test/smoke_check.py"]
+    volumes: ["./smoke_check.py:/test/smoke_check.py:ro"]
+
+volumes:
+  pgdata:
+  audit:

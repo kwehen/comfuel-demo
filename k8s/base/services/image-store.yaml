@@ -1,0 +1,136 @@
+# image-store: FTP-like image upload gateway backed by MinIO; TCP 2121 answers with a banner.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: image-store
+  labels:
+    app.kubernetes.io/name: image-store
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: image-store
+    tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: image-store
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: image-store
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/service: image-store
+        tags.datadoghq.com/version: "1.0.0"
+        # Tracing is configured with ddtrace-run in the image; keep cluster SSI from injecting a second tracer.
+        admission.datadoghq.com/enabled: "false"
+      annotations:
+        ad.datadoghq.com/image-store.logs: '[{"source":"python","service":"image-store"}]'
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: image-store
+          image: comfuel/image-store:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: ftp
+              containerPort: 2121
+          envFrom:
+            - configMapRef:
+                name: comfuel-config
+          env:
+            - name: DD_ENV
+              value: demo
+            - name: DD_SERVICE
+              value: image-store
+            - name: DD_VERSION
+              value: "1.0.0"
+            - name: DD_ENTITY_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DD_LOGS_INJECTION
+              value: "true"
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: "true"
+            - name: DD_PROFILING_ENABLED
+              value: "true"
+            - name: DD_TRACE_SAMPLE_RATE
+              value: "1.0"
+            - name: DD_TRACE_SAMPLING_RULES
+              value: '[{"sample_rate":1.0}]'
+            - name: DD_TRACE_STARTUP_LOGS
+              value: "false"
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: comfuel-secrets
+                  key: MINIO_ROOT_USER
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: comfuel-secrets
+                  key: MINIO_ROOT_PASSWORD
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: image-store
+  labels:
+    app.kubernetes.io/name: image-store
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: image-store
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: ftp
+      port: 2121
+      targetPort: ftp

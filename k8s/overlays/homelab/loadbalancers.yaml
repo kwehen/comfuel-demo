@@ -1,0 +1,127 @@
+# LAN exposure on one shared MetalLB IP (10.0.4.91) for Synthetics and the presenter.
+# All Services share the IP, so they must use the same externalTrafficPolicy (Cluster).
+#   8080 chaos-controller   8081 reporting-service   8082 quality-orchestrator
+#   8083 image-store HTTP   2121 image-store banner  8084 label-printer-sim   9001 minio console
+apiVersion: v1
+kind: Service
+metadata:
+  name: chaos-controller-lb
+  labels:
+    app.kubernetes.io/name: chaos-controller
+  annotations:
+    metallb.io/loadBalancerIPs: 10.0.4.91
+    metallb.io/allow-shared-ip: comfuel-demo
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: chaos-controller
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reporting-service-lb
+  labels:
+    app.kubernetes.io/name: reporting-service
+  annotations:
+    metallb.io/loadBalancerIPs: 10.0.4.91
+    metallb.io/allow-shared-ip: comfuel-demo
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: reporting-service
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quality-orchestrator-lb
+  labels:
+    app.kubernetes.io/name: quality-orchestrator
+  annotations:
+    metallb.io/loadBalancerIPs: 10.0.4.91
+    metallb.io/allow-shared-ip: comfuel-demo
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: quality-orchestrator
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: image-store-lb
+  labels:
+    app.kubernetes.io/name: image-store
+  annotations:
+    metallb.io/loadBalancerIPs: 10.0.4.91
+    metallb.io/allow-shared-ip: comfuel-demo
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: image-store
+  ports:
+    - name: http
+      port: 8083
+      targetPort: 8080
+      protocol: TCP
+    - name: ftp
+      port: 2121
+      targetPort: 2121
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: label-printer-sim-lb
+  labels:
+    app.kubernetes.io/name: label-printer-sim
+  annotations:
+    metallb.io/loadBalancerIPs: 10.0.4.91
+    metallb.io/allow-shared-ip: comfuel-demo
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: label-printer-sim
+  ports:
+    - name: http
+      port: 8084
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-console-lb
+  labels:
+    app.kubernetes.io/name: minio
+  annotations:
+    metallb.io/loadBalancerIPs: 10.0.4.91
+    metallb.io/allow-shared-ip: comfuel-demo
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: minio
+  ports:
+    - name: console
+      port: 9001
+      targetPort: 9001
+      protocol: TCP

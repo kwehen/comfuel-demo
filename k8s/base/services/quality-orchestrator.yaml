@@ -1,0 +1,151 @@
+# quality-orchestrator: tank completion workflow, plus the audit-shipper sidecar.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quality-orchestrator
+  labels:
+    app.kubernetes.io/name: quality-orchestrator
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: quality-orchestrator
+    tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: quality-orchestrator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: quality-orchestrator
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/service: quality-orchestrator
+        tags.datadoghq.com/version: "1.0.0"
+        # Tracing is configured with ddtrace-run in the image; keep cluster SSI from injecting a second tracer.
+        admission.datadoghq.com/enabled: "false"
+      annotations:
+        ad.datadoghq.com/quality-orchestrator.logs: '[{"source":"python","service":"quality-orchestrator"}]'
+        ad.datadoghq.com/audit-shipper.logs: '[{"source":"comfuel-audit","service":"quality-orchestrator"}]'
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: quality-orchestrator
+          image: comfuel/quality-orchestrator:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: comfuel-config
+          env:
+            - name: DD_ENV
+              value: demo
+            - name: DD_SERVICE
+              value: quality-orchestrator
+            - name: DD_VERSION
+              value: "1.0.0"
+            - name: DD_ENTITY_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DD_LOGS_INJECTION
+              value: "true"
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: "true"
+            - name: DD_PROFILING_ENABLED
+              value: "true"
+            - name: DD_TRACE_SAMPLE_RATE
+              value: "1.0"
+            - name: DD_TRACE_SAMPLING_RULES
+              value: '[{"sample_rate":1.0}]'
+            - name: DD_TRACE_STARTUP_LOGS
+              value: "false"
+            - name: AUDIT_LOG_PATH
+              value: /audit/audit.log
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: audit
+              mountPath: /audit
+        # Streams the audit evidence file to stdout so the Agent tags it source:comfuel-audit.
+        - name: audit-shipper
+          image: busybox:1.37.0
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until [ -f /audit/audit.log ]; do sleep 1; done; exec tail -n +1 -F /audit/audit.log"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: audit
+              mountPath: /audit
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: audit
+          emptyDir:
+            sizeLimit: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quality-orchestrator
+  labels:
+    app.kubernetes.io/name: quality-orchestrator
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: quality-orchestrator
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

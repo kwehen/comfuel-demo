@@ -1,0 +1,63 @@
+# Single-container private location worker under the restricted Pod Security
+# profile: non-root (image user 501), no privilege escalation, all capabilities
+# dropped. Consequences, by design for this lab:
+#   - reserved IP blocking (iptables via sudo/NET_ADMIN) is unavailable, so the
+#     config must have enableDefaultBlockedIpRanges false (needed anyway to
+#     reach 10.0.4.91 and cluster IPs); the worker logs harmless sudo warnings
+#   - ICMP and traceroute tests need NET_RAW and will not work; HTTP, TCP, SSL,
+#     DNS and multistep API tests do
+#   - browser tests are not sized for here (see the Helm chart's multi-container mode)
+# The root filesystem stays writable: the worker writes certificates under /home/dog.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: synthetics-private-location
+  namespace: comfuel
+  labels:
+    app.kubernetes.io/name: synthetics-private-location
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: synthetics-private-location
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: synthetics-private-location
+        admission.datadoghq.com/enabled: "false"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 501
+        runAsGroup: 501
+        fsGroup: 501
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: datadog/synthetics-private-location-worker:1.77.0
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: worker-config
+              mountPath: /etc/datadog/synthetics-check-runner.json
+              subPath: config.json
+              readOnly: true
+      volumes:
+        - name: worker-config
+          secret:
+            secretName: synthetics-private-location

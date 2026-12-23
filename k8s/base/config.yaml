@@ -1,0 +1,27 @@
+# Non-secret configuration shared by every ComFuel service (envFrom).
+# Datadog settings (DD_*) are set explicitly on each container instead.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: comfuel-config
+data:
+  PLANTS: toledo,fort-wayne,kalamazoo
+  LINES: line-1,line-2
+  TANKS_PER_MINUTE: "1.5"            # per line: about 1 tank every 40 seconds
+  MAX_IN_FLIGHT_PER_PLANT: "20"
+  LINE_HOLD_DOWN_SECONDS: "60"
+  CHAOS_URL: http://chaos-controller:8080
+  CHAOS_POLL_SECONDS: "5"
+  VISION_URL: http://vision-gateway:8080
+  IMAGE_STORE_URL: http://image-store:8080
+  CORRELATION_URL: http://correlation-db-api:8080
+  ORCHESTRATOR_URL: http://quality-orchestrator:8080
+  REPORTING_URL: http://reporting-service:8080
+  PRINTER_URL: http://label-printer-sim:8080
+  IMAGE_BASE_URL: http://image-store:8080/images
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: comfuel
+  S3_ENDPOINT: http://minio:9000
+  IMAGE_BUCKET: comfuel-images
+  ARCHIVE_BUCKET: comfuel-archive
+  ARCHIVE_AFTER_MINUTES: "15"

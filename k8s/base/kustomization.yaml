@@ -1,0 +1,30 @@
+# ComFuel base. Not deployable on its own: an overlay must add DD_AGENT_HOST,
+# storage classes and the comfuel-secrets / comfuel-datadog Secrets
+# (see secrets.example.yaml for the expected keys).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: comfuel
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: comfuel
+resources:
+  - namespace.yaml
+  - config.yaml
+  - postgres.yaml
+  - minio.yaml
+  - services/chaos-controller.yaml
+  - services/vision-gateway.yaml
+  - services/quality-orchestrator.yaml
+  - services/image-store.yaml
+  - services/correlation-db-api.yaml
+  - services/label-printer-sim.yaml
+  - services/plc-sim.yaml
+  - services/reporting-service.yaml
+  - services/load-generator.yaml
+  - jobs.yaml
+configMapGenerator:
+  - name: postgres-initdb
+    files:
+      - postgres/datadog-dbm-setup.sh
+    options:
+      disableNameSuffixHash: true

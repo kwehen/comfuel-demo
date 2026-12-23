@@ -1,0 +1,66 @@
+# DatadogAgent for the k3s path only (applied by `make datadog`; the homelab
+# overlay uses the cluster's existing Helm-managed Agent instead).
+# Fields checked against the datadog-operator v2alpha1 configuration reference.
+# `make datadog` replaces the site below with DD_SITE (default datadoghq.com).
+apiVersion: datadoghq.com/v2alpha1
+kind: DatadogAgent
+metadata:
+  name: datadog
+  namespace: datadog
+spec:
+  global:
+    clusterName: comfuel-k3s
+    site: datadoghq.com
+    credentials:
+      apiSecret:
+        secretName: datadog-secret
+        keyName: api-key
+      appSecret:
+        secretName: datadog-secret
+        keyName: app-key
+    tags:
+      - env:demo
+      - company:comfuel
+    # k3s runs its own containerd; the socket is not at the default path.
+    criSocketPath: /run/k3s/containerd/containerd.sock
+    kubelet:
+      tlsVerify: false   # lab only: k3s kubelet serving certs are self-signed
+    # Lets the Postgres check resolve ENC[k8s_secret@comfuel/comfuel-datadog/password].
+    secretBackend:
+      command: /readsecret_multiple_providers.sh
+      roles:
+        - namespace: comfuel
+          secrets:
+            - comfuel-datadog
+  features:
+    apm:
+      enabled: true
+      hostPortConfig:
+        enabled: true
+        hostPort: 8126
+    dogstatsd:
+      originDetectionEnabled: true
+      nonLocalTraffic: true
+      hostPortConfig:
+        enabled: true
+        hostPort: 8125
+    logCollection:
+      enabled: true
+      containerCollectAll: true
+    liveProcessCollection:
+      enabled: true
+    liveContainerCollection:
+      enabled: true
+    processDiscovery:
+      enabled: true
+    orchestratorExplorer:
+      enabled: true
+    clusterChecks:
+      enabled: true
+    # Universal Service Monitoring needs eBPF (kernel 4.14+ with BTF or headers).
+    # Stock k3s on a recent distro kernel supports it; set false if system-probe fails.
+    usm:
+      enabled: true
+    admissionController:
+      enabled: true
+      mutateUnlabelled: false
