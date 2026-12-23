@@ -3,6 +3,7 @@
 # Uses the existing Datadog Agent in namespace monitoring (no second agent here).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: comfuel
 resources:
   - ../../base
   - external-secrets.yaml

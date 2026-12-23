@@ -4,6 +4,7 @@
 # DogStatsD 8125 as host ports, so pods reach it on their node IP.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: comfuel
 resources:
   - ../../base
   - nodeports.yaml

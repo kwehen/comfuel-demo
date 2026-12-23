@@ -170,6 +170,10 @@ def main() -> int:
             ns = [d for d in docs if d["kind"] == "Namespace"]
             if ns and ns[0]["metadata"]["labels"].get("pod-security.kubernetes.io/enforce") != "restricted":
                 fail(name, "namespace is not enforce=restricted")
+            # Flux (and kubectl apply without -n) rejects namespaced objects with no namespace.
+            for d in docs:
+                if d["kind"] != "Namespace" and d["metadata"].get("namespace") != "comfuel":
+                    fail(f"{name}:{d['kind']}/{d['metadata']['name']}", "metadata.namespace is not comfuel")
             print(f"rendered {name}: {len(docs)} objects, {pods} pod templates checked")
     for p in problems:
         print("FAIL", p)
