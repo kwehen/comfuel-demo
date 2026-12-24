@@ -2,6 +2,8 @@
 
 Usage: python monitors.py [--apply]     (without --apply: validate only)
 
+Sparse metrics (only reported while something goes wrong) are wrapped in default_zero(), or the
+monitor freezes in its last state when the metric stops reporting instead of resolving.
 Every monitor is tagged demo:comfuel, env:demo, team:sales-engineering and either
 audience:business (shows on the Plant Operations dashboard) or audience:technical.
 No notification handles are set yet; each message says where one would go.
@@ -45,8 +47,8 @@ def mon(name, mtype, query, message, audience, thresholds, priority, extra_tags=
 MONITORS = [
     # ---------------------------------------------------------------- business
     mon("[ComFuel] Production line stopped: {{plant.name}} {{line.name}}", "metric alert",
-        "max(last_2m):min:comfuel.line.state{env:demo} by {plant,line} < 1",
-        msg("Line **{{line.name}}** at **{{plant.name}}** has been stopped for at least 2 minutes.",
+        "max(last_1m):min:comfuel.line.state{env:demo} by {plant,line} < 1",
+        msg("Line **{{line.name}}** at **{{plant.name}}** has been stopped for at least 1 minute.",
             "No tanks ship from this line while it is down. Estimated cost is $45,000 per line-hour "
             "(about $750 per minute). Low floor stock means OEM shipments slip next.",
             f"Open the Plant Operations dashboard filtered to this plant ({BIZ}?tpl_var_plant={{{{plant.name}}}}) "
@@ -63,14 +65,14 @@ MONITORS = [
             "Completion at {{plant.name}} is back above target.", BIZ),
         "business", {"critical": 90, "warning": 94}, 2),
     mon("[ComFuel] Line downtime is costing money: {{plant.name}}", "metric alert",
-        "sum(last_30m):sum:comfuel.line.downtime_seconds{env:demo} by {plant}.as_count() > 600",
+        "sum(last_30m):default_zero(sum:comfuel.line.downtime_seconds{env:demo} by {plant}.as_count()) > 300",
         msg("**{{plant.name}}** lost **{{value}} seconds** of line time in the last 30 minutes.",
-            "At an estimated $45,000 per line-hour, 10 minutes of downtime is about $7,500.",
+            "At an estimated $45,000 per line-hour, every minute of downtime is about $750.",
             "Find the cause in *Why lines stop* and confirm a fix is in progress.",
             "Downtime at {{plant.name}} has stopped growing.", BIZ),
-        "business", {"critical": 600, "warning": 180}, 2),
+        "business", {"critical": 300, "warning": 60}, 2),
     mon("[ComFuel] Late shipments piling up", "metric alert",
-        "sum(last_1h):sum:comfuel.shipment.late{env:demo}.as_count() >= 5",
+        "sum(last_1h):default_zero(sum:comfuel.shipment.late{env:demo}.as_count()) >= 5",
         msg("**{{value}}** shipments went out late in the last hour (normal is 0 to 2).",
             "OEMs charge fines for late deliveries and track supplier performance for contract renewals.",
             f"Tell the account teams; see *Late shipments by customer (OEM)* on {BIZ} for which OEMs are affected.",
@@ -84,15 +86,17 @@ MONITORS = [
             "Check the archive job for this plant (Application Layer dashboard, retention-job logs).",
             "Archiving at {{plant.name}} has caught up.", BIZ),
         "business", {"critical": 40, "warning": 20}, 2),
-    mon("[ComFuel] Label printer about to run out: {{printer_id.name}}", "metric alert",
-        "max(last_3m):min:comfuel.printer.ribbon_pct{env:demo} by {printer_id,plant,line} < 4",
-        msg("Printer **{{printer_id.name}}** has stayed below 4% ribbon for 3 minutes and missed its scheduled swap.",
-            "Without labels, finished tanks cannot ship and the line stops.",
-            "Send the site lead to change the ribbon now.",
-            "Printer {{printer_id.name}} has ribbon again.", BIZ),
-        "business", {"critical": 4}, 2),
+    # S4 jams at ribbon < 12% or queue >= 30, so ribbon never reaches a "missed swap" level; the print
+    # queue backing up is the early warning (baseline queue stays at 3 or less).
+    mon("[ComFuel] Label printer falling behind: {{printer_id.name}}", "metric alert",
+        "min(last_1m):max:comfuel.printer.queue_depth{env:demo} by {printer_id,plant,line} > 15",
+        msg("Printer **{{printer_id.name}}** has **{{value}}** labels waiting (normal is 3 or fewer).",
+            "A printer that falls behind jams next, and without labels finished tanks cannot ship.",
+            "Send the site lead to check ribbon and labels on this printer now, before it jams.",
+            "Printer {{printer_id.name}} has caught up.", BIZ),
+        "business", {"critical": 15, "warning": 8}, 2),
     mon("[ComFuel] Label printer jammed: {{printer_id.name}}", "metric alert",
-        "sum(last_5m):sum:comfuel.printer.jam.count{env:demo} by {printer_id,plant,line}.as_count() > 0",
+        "sum(last_5m):default_zero(sum:comfuel.printer.jam.count{env:demo} by {printer_id,plant,line}.as_count()) > 0",
         msg("Printer **{{printer_id.name}}** jammed.",
             "The paired line stops until the printer is fixed.",
             "Site lead: clear the jam. Automation option: a Datadog Workflow can call the spooler restart endpoint.",
@@ -108,7 +112,7 @@ MONITORS = [
 
     # ---------------------------------------------------------------- technical
     mon("[ComFuel] {{service.name}} error rate high", "metric alert",
-        "sum(last_10m):100 * sum:trace.fastapi.request.errors{env:demo} by {service}.as_count() / "
+        "sum(last_10m):100 * default_zero(sum:trace.fastapi.request.errors{env:demo} by {service}.as_count()) / "
         "sum:trace.fastapi.request.hits{env:demo} by {service}.as_count() > 7",
         msg("**{{service.name}}** is failing **{{value}}%** of requests (fastapi.request, last 10 min; normal is under 3%).",
             "Failed requests hold tanks or reject them outright.",
@@ -123,29 +127,40 @@ MONITORS = [
             "image-store latency is back to normal.", TECH),
         "technical", {"critical": 5, "warning": 2}, 2, extra_tags=["service:image-store"]),
     mon("[ComFuel] Postgres lock contention", "metric alert",
-        "avg(last_5m):sum:postgresql.activity.blocked_connections{kube_namespace:comfuel} > 1",
-        msg("On average **{{value}}** Postgres sessions are blocked by locks (last 5 min).",
+        # DBM activity samples (every ~15 s) of sessions waiting on a table lock: none at baseline,
+        # 3 to 4 per 5 min under S2. blocked_connections was too spiky at this traffic level.
+        "sum(last_5m):default_zero(sum:postgresql.activity.wait_event{kube_namespace:comfuel,wait_event:relation}) >= 3",
+        msg("Postgres sessions keep waiting on a table lock (**{{value}}** lock-wait samples in 5 min; normal is 0).",
             "Correlation transactions wait or deadlock, so tanks are held at the correlation.txn step.",
             "Open Database Monitoring: Query Samples and the blocking-query view for the comfuel database.",
             "Lock contention has cleared.", TECH),
-        "technical", {"critical": 1, "warning": 0.5}, 2, extra_tags=["service:comfuel-postgres"]),
+        "technical", {"critical": 3, "warning": 2}, 2, extra_tags=["service:comfuel-postgres"]),
     mon("[ComFuel] Postgres deadlocks", "metric alert",
-        "sum(last_10m):sum:postgresql.deadlocks.count{kube_namespace:comfuel}.as_count() > 2",
+        "sum(last_10m):default_zero(sum:postgresql.deadlocks.count{kube_namespace:comfuel}.as_count()) > 2",
         msg("Postgres detected **{{value}}** deadlocks in the last 10 minutes.",
             "Each deadlock aborts a correlation transaction and holds a tank.",
             "Check DBM for the competing writer and lock waits.",
             "No new deadlocks.", TECH),
         "technical", {"critical": 2}, 3, extra_tags=["service:comfuel-postgres"]),
+    # 'basic' with 3 bounds and a 5 min / 80% window: the S5 ramp keeps up to 97% of a 5 min window above
+    # the band, baseline noise 0% over 3 h. 'agile' and 2 bounds either chased the ramp or flagged noise.
     mon("[ComFuel] PLC cycle time anomaly: {{plant.name}} {{line.name}}", "query alert",
-        "avg(last_4h):anomalies(avg:comfuel.plc.cycle_time_seconds{env:demo} by {plant,line}, 'agile', 2, "
-        "direction='above', interval=60, alert_window='last_10m', count_default_zero='true', "
-        "seasonality='hourly') >= 1",
-        msg("PLC cycle time on **{{plant.name}} {{line.name}}** is drifting above its normal band.",
+        "avg(last_1h):anomalies(avg:comfuel.plc.cycle_time_seconds{env:demo} by {plant,line}, 'basic', 3, "
+        "direction='above', interval=20, alert_window='last_5m', count_default_zero='true') >= 0.8",
+        msg("PLC cycle time on **{{plant.name}} {{line.name}}** is rising outside its normal band "
+            "(anomaly detection).",
             "Slower cycles mean fewer tanks per shift, before anything visibly breaks.",
             "Check fault codes and e-stops on the Application Layer dashboard; schedule maintenance.",
             "Cycle time is back inside its normal band.", TECH),
-        "technical", {"critical": 1, "critical_recovery": 0}, 3,
-        threshold_windows={"trigger_window": "last_10m", "recovery_window": "last_10m"}),
+        "technical", {"critical": 0.8, "critical_recovery": 0.2}, 3,
+        threshold_windows={"trigger_window": "last_5m", "recovery_window": "last_5m"}),
+    mon("[ComFuel] PLC cycle time drifting up: {{plant.name}} {{line.name}}", "query alert",
+        "pct_change(avg(last_5m),last_30m):avg:comfuel.plc.cycle_time_seconds{env:demo} by {plant,line} > 15",
+        msg("PLC cycle time on **{{plant.name}} {{line.name}}** is **{{value}}%** higher than 30 minutes ago.",
+            "Each 10% of cycle-time drift costs about 10% of the line's output.",
+            "Check fault codes and e-stops on the Application Layer dashboard; schedule maintenance.",
+            "Cycle time is back to normal.", TECH),
+        "technical", {"critical": 15, "warning": 8}, 3),
     mon("[ComFuel] Pod restarting: {{service.name}}", "query alert",
         "change(max(last_10m),last_10m):max:kubernetes.containers.restarts{kube_namespace:comfuel} by {service} > 0",
         msg("**{{service.name}}** restarted in the last 10 minutes (crash or OOMKilled).",

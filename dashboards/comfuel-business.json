@@ -50,7 +50,7 @@
               "width": 12,
               "height": 1
             },
-            "id": 1137041225278087
+            "id": 8977188349565163
           },
           {
             "definition": {
@@ -92,7 +92,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 5584517595541354
+            "id": 4999151649094098
           },
           {
             "definition": {
@@ -163,7 +163,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 8065651708124267
+            "id": 4682400403128970
           },
           {
             "definition": {
@@ -217,7 +217,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 2416459612893629
+            "id": 311871543291024
           },
           {
             "definition": {
@@ -276,7 +276,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 7696062026210799
+            "id": 7855817494118864
           },
           {
             "definition": {
@@ -330,7 +330,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 5800881408228583
+            "id": 3812878710222102
           },
           {
             "definition": {
@@ -395,7 +395,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 6754142410066981
+            "id": 4234239346057195
           },
           {
             "definition": {
@@ -449,7 +449,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 2786755344600950
+            "id": 1854998452913825
           }
         ]
       },
@@ -459,7 +459,7 @@
         "width": 12,
         "height": 6
       },
-      "id": 3868560025278560
+      "id": 2080204771486192
     },
     {
       "definition": {
@@ -519,7 +519,7 @@
               "width": 6,
               "height": 3
             },
-            "id": 8650896463761038
+            "id": 8360919087160000
           },
           {
             "definition": {
@@ -609,7 +609,7 @@
               "width": 3,
               "height": 3
             },
-            "id": 5486703052033738
+            "id": 8069838516382898
           },
           {
             "definition": {
@@ -692,7 +692,7 @@
               "width": 3,
               "height": 3
             },
-            "id": 5108480125542292
+            "id": 246383747261066
           }
         ]
       },
@@ -702,7 +702,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 7468455820477361
+      "id": 3003029081557158
     },
     {
       "definition": {
@@ -771,7 +771,7 @@
               "width": 4,
               "height": 3
             },
-            "id": 5475485445232517
+            "id": 347406856298775
           },
           {
             "definition": {
@@ -873,7 +873,7 @@
               "width": 5,
               "height": 3
             },
-            "id": 4946854266295350
+            "id": 7901857118715002
           },
           {
             "definition": {
@@ -894,7 +894,7 @@
               "width": 3,
               "height": 3
             },
-            "id": 3935907732874158
+            "id": 5195408345436325
           }
         ]
       },
@@ -904,7 +904,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 1094176792080030
+      "id": 8030441864585492
     },
     {
       "definition": {
@@ -984,7 +984,7 @@
               "width": 4,
               "height": 3
             },
-            "id": 3294715108838160
+            "id": 2432855043968375
           },
           {
             "definition": {
@@ -1045,7 +1045,7 @@
               "width": 4,
               "height": 3
             },
-            "id": 6557051807432964
+            "id": 1759831755143169
           },
           {
             "definition": {
@@ -1069,7 +1069,7 @@
               "width": 4,
               "height": 3
             },
-            "id": 7921084538251863
+            "id": 5715161839980179
           }
         ]
       },
@@ -1079,7 +1079,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 257452454167495
+      "id": 8689495871995022
     },
     {
       "definition": {
@@ -1152,7 +1152,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 8054790228115154
+            "id": 8302845680980740
           },
           {
             "definition": {
@@ -1219,7 +1219,7 @@
               "width": 3,
               "height": 3
             },
-            "id": 3839137732267286
+            "id": 5430922396717837
           },
           {
             "definition": {
@@ -1272,7 +1272,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 894201449833411
+            "id": 2789896259913757
           },
           {
             "definition": {
@@ -1322,7 +1322,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 7884650094139683
+            "id": 1793612053737667
           }
         ]
       },
@@ -1332,7 +1332,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 4726508628048005
+      "id": 420360396870630
     },
     {
       "definition": {
@@ -1389,12 +1389,12 @@
               "width": 4,
               "height": 2
             },
-            "id": 6953480084385861
+            "id": 6765073152254816
           },
           {
             "definition": {
               "type": "query_value",
-              "title": "Printers about to run out of ribbon or labels (under 5%) \u00b7 goal 0",
+              "title": "Printers needing attention (labels backing up or supplies under 5%) \u00b7 goal 0",
               "title_size": "16",
               "title_align": "left",
               "requests": [
@@ -1404,20 +1404,26 @@
                     {
                       "data_source": "metrics",
                       "name": "a",
-                      "query": "avg:comfuel.printer.ribbon_pct{env:demo,$plant,$line} by {printer_id}",
+                      "query": "max:comfuel.printer.queue_depth{env:demo,$plant,$line} by {printer_id}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "b",
+                      "query": "avg:comfuel.printer.ribbon_pct{env:demo,$plant,$line} by {printer_id}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "c",
                       "query": "avg:comfuel.printer.label_stock_pct{env:demo,$plant,$line} by {printer_id}",
                       "aggregator": "last"
                     }
                   ],
                   "formulas": [
                     {
-                      "formula": "count_not_null(cutoff_max(a, 5)) + count_not_null(cutoff_max(b, 5))",
-                      "alias": "Supply alerts",
+                      "formula": "count_not_null(cutoff_min(a, 9)) + count_not_null(cutoff_max(b, 5)) + count_not_null(cutoff_max(c, 5))",
+                      "alias": "Printers",
                       "conditional_formats": [
                         {
                           "comparator": "<=",
@@ -1444,7 +1450,7 @@
               "width": 4,
               "height": 2
             },
-            "id": 322399234126180
+            "id": 3056727845244705
           },
           {
             "definition": {
@@ -1493,7 +1499,7 @@
               "width": 4,
               "height": 2
             },
-            "id": 5731273289467545
+            "id": 3444347287741093
           }
         ]
       },
@@ -1503,7 +1509,7 @@
         "width": 12,
         "height": 3
       },
-      "id": 4492104037010365
+      "id": 3513381568686751
     },
     {
       "definition": {
@@ -1537,7 +1543,7 @@
               "width": 12,
               "height": 3
             },
-            "id": 40027370159630
+            "id": 7999715894480586
           }
         ]
       },
@@ -1547,7 +1553,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 1827313606230998
+      "id": 7625248470069147
     }
   ],
   "experience_type": "default",

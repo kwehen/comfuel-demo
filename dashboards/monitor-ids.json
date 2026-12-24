@@ -4,7 +4,7 @@
   "[ComFuel] Line downtime is costing money: {{plant.name}}": 357472757,
   "[ComFuel] Late shipments piling up": 357472758,
   "[ComFuel] Audit records not archived: {{plant.name}}": 357472759,
-  "[ComFuel] Label printer about to run out: {{printer_id.name}}": 357472760,
+  "[ComFuel] Label printer falling behind: {{printer_id.name}}": 357500074,
   "[ComFuel] Label printer jammed: {{printer_id.name}}": 357472761,
   "[ComFuel] Tank completion SLO burning fast": 357472762,
   "[ComFuel] {{service.name}} error rate high": 357472764,
@@ -12,6 +12,7 @@
   "[ComFuel] Postgres lock contention": 357472769,
   "[ComFuel] Postgres deadlocks": 357472772,
   "[ComFuel] PLC cycle time anomaly: {{plant.name}} {{line.name}}": 357472776,
+  "[ComFuel] PLC cycle time drifting up: {{plant.name}} {{line.name}}": 357496151,
   "[ComFuel] Pod restarting: {{service.name}}": 357472779,
   "[ComFuel] Barcode mismatches spiking: {{@plant.name}} {{@line.name}}": 357472781
 }

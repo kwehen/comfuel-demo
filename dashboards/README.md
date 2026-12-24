@@ -14,6 +14,8 @@ SLO: **ComFuel: Tank completion success** (metric SLO, 99.5% over 7 and 30 days,
 - `build_dashboards.py`: the source of both dashboards. `--apply` creates or updates them (by the ids in `dashboard-ids.json`) and saves what Datadog stored.
 - `comfuel-business.json`, `comfuel-technical.json`: re-importable dashboard JSON (Dashboards > New > Import, or POST to `/api/v1/dashboard`).
 - `validate_dashboards.py`: runs every widget query and reports which return data. Example: `python validate_dashboards.py plant=toledo hours=1`.
+- `monitors.py`: creates or updates the monitors (see below).
+- `monitor_status.py`: prints the autopilot's current incident and every ComFuel monitor that is not OK (`--all` for every monitor). Handy during a demo.
 - `ddapi.py`: API helper. Reads `DD_API_KEY`, `DD_APP_KEY` (environment or `DD_ENV_FILE`) and `DD_SITE`; never prints them.
 
 Dollar estimates are constants at the top of `build_dashboards.py` (`LINE_HOUR_COST = 45000`, `TANK_REVENUE = 220`). Change them for a customer and rerun with `--apply`.
@@ -50,34 +52,51 @@ Extra metric used: `comfuel.loadgen.response` (tags plant, status_class), which 
 
 - Titles cover the dashboard window (default 4 hours), not "today", so widgets read correctly at 1 hour.
 - "Lines stopped right now" and "Printers down right now" replace "N of 6" and "N of 12", so they stay correct when filtered by plant.
-- Printer supply alert at 5% (the simulator swaps supplies at 5% on schedule; at 15% several healthy printers are always flagged). The technical charts show both lines.
+- Printers needing attention counts printers whose print queue is backing up (9+ labels; baseline max 3) or whose ribbon or labels fell under 5% (the simulator swaps supplies at 5%; at 15% several healthy printers are always flagged). In S4 the printer jams at 12% ribbon or a queue of 30, so the queue is the early signal. The technical charts show 15% and 5% lines.
 - Late shipments: green 0, yellow 1 to 5, red 6+. Normal holds make about 3 late shipments per 4 hours.
 - Records archived: green 99.5%+, yellow 98 to 99.5%, red below 98%.
 - Downtime causes: the stacked chart uses business names; the top list shows raw cause values, with a mapping note.
 
 ## Monitors (created)
 
-`monitors.py` creates or updates 15 monitors (idempotent by name; `--apply` to write, without it only validates). All are tagged `demo:comfuel`, `env:demo`, `team:sales-engineering` and `audience:business` or `audience:technical`. They have no notification handles yet; each message has a "Notify:" line where a Slack, Teams or PagerDuty handle goes. Thresholds were checked against 20 hours of baseline data (none would have fired) and sit above it, so autopilot incidents fire them and its 20 to 40 second blips do not.
+`monitors.py` creates or updates 16 monitors (idempotent by name; `--apply` to write, without it only validates). All are tagged `demo:comfuel`, `env:demo`, `team:sales-engineering` and `audience:business` or `audience:technical`. They have no notification handles yet; each message has a "Notify:" line where a Slack, Teams or PagerDuty handle goes. Thresholds were checked against 20 hours of baseline data (none would have fired) and sit above it, so autopilot incidents fire them and its 20 to 40 second blips do not.
 
 | Monitor | Audience | Query (short) | Thresholds | Fires on |
 |---|---|---|---|---|
-| Production line stopped | business | `max(last_2m)` of `min:comfuel.line.state` by plant,line | < 1 | S1, S2, S4 |
+| Production line stopped | business | `max(last_1m)` of `min:comfuel.line.state` by plant,line | < 1 | S1, S2, S4 |
 | First-pass completion below target | business | completed / started by plant, 15 min | warn < 94%, crit < 90% (baseline low 95.6%) | S1, S2 |
-| Line downtime is costing money | business | downtime seconds by plant, 30 min | warn > 180 s, crit > 600 s | S1, S2, S4 |
+| Line downtime is costing money | business | downtime seconds by plant, 30 min | warn > 60 s, crit > 300 s | S1, S2, S4 |
 | Late shipments piling up | business | late shipments, 1 h, all OEMs | warn >= 3, crit >= 5 (baseline max 2) | S1, S2 |
 | Audit records not archived | business | `max:retention.lag_records` by plant, 10 min | warn > 20, crit > 40 | S6 |
-| Label printer about to run out | business | ribbon stayed under 4% for 3 min, by printer | crit < 4% | S4 |
+| Label printer falling behind | business | print queue above threshold for 1 min, by printer | warn > 8, crit > 15 (baseline max 3) | S4 |
 | Label printer jammed | business | jam count by printer, 5 min | > 0 | S4 |
 | Tank completion SLO burning fast | business | SLO burn rate, 1 h and 5 min windows | warn 6x, crit 14.4x | S1, S2 |
 | Service error rate high | technical | fastapi.request errors / hits by service, 10 min | warn > 4.5%, crit > 7% (baseline max 3.3%) | S8, S1 |
 | image-store upload latency high | technical | p75 `post_/uploads`, 10 min | warn > 2 s, crit > 5 s | S1 |
-| Postgres lock contention | technical | avg blocked connections, 5 min | warn > 0.5, crit > 1 | S2 |
+| Postgres lock contention | technical | DBM samples with `wait_event:relation` (table lock waits), 5 min | warn >= 2, crit >= 3 (baseline 0) | S2 |
 | Postgres deadlocks | technical | deadlocks, 10 min | > 2 | S2 |
-| PLC cycle time anomaly | technical | `anomalies(..., 'agile', 2)` by plant,line, 10 min alert window | above band | S5 |
+| PLC cycle time anomaly | technical | `anomalies(..., 'basic', 3)` by plant,line, 80% of last 5 min above band | above band | S5 |
+| PLC cycle time drifting up | technical | `pct_change` of 5 min avg vs 30 min ago, by plant,line | warn > 8%, crit > 15% | S5 |
 | Pod restarting | technical | change in container restarts by service, 10 min | > 0 | S7 (manual) |
 | Barcode mismatches spiking | technical | log count `@error.kind:SerialBarcodeMismatch` by plant,line, 30 min | >= 3 | S3 (manual) |
 
 The business ones show on the Plant Operations dashboard (monitor summary filtered on `audience:business`).
+
+Sparse metrics (late shipments, downtime, jams, deadlocks, lock waits, error counts) are wrapped in `default_zero()`. Without it a monitor freezes in its last state when the metric stops reporting after an incident, instead of resolving.
+
+### Verified live (Dec 24, triggered through `/autopilot/trigger`)
+
+| Scenario | Monitors that fired |
+|---|---|
+| S5 PLC drift (scheduled by autopilot) | PLC cycle time anomaly, PLC cycle time drifting up (every line) |
+| S1 image storage | First-pass completion (all plants), Late shipments, SLO burn (warn), image-store latency, error rate (orchestrator, image-store), Line downtime (warn) |
+| S4 label printer | Label printer jammed (toledo-line1-p2), Production line stopped (toledo line-1), Line downtime |
+| S2 database | Postgres lock contention, Postgres deadlocks, Production line stopped (kalamazoo line-2), SLO burn (alert), completion, downtime, error rate |
+| S8 app broken | error rate on quality-orchestrator only (pods stayed healthy) |
+| S6 retention gap | Audit records not archived (fort-wayne: warn after 2 skipped runs, alert after 3) |
+| S2 blip (27 s) | nothing (as intended) |
+
+"Label printer falling behind" was added after the S4 run (the original ribbon-based monitor could not fire because S4 jams at 12% ribbon); its threshold sits between the baseline max (3) and the S4 values (24, then 38).
 
 ## Recommended Synthetics tests (not created)
 
