@@ -17,6 +17,7 @@ it, see [Deviations from the spec](#deviations-from-the-spec).
 - [Deploying to k3s](#deploying-to-k3s)
 - [Make targets](#make-targets)
 - [Scenario cheat sheet](#scenario-cheat-sheet)
+- [Autopilot (built-in intermittent failures)](#autopilot-built-in-intermittent-failures)
 - [Telemetry reference](#telemetry-reference)
 - [Datadog features by service](#datadog-features-by-service)
 - [Postgres Database Monitoring](#postgres-database-monitoring)
@@ -71,6 +72,7 @@ services/
   common/comfuel_common/         shared package: JSON logs + trace ids, audit writer, DogStatsD
                                  wrapper with bounded tags, chaos poller, DB schema/pool, errors
   <service>/main.py              one FastAPI service each (retention-job: retention.py + seed_history.py)
+  chaos-controller/autopilot.py  autopilot scheduler (unit tests: test_autopilot.py next to it)
   <service>/requirements.in      direct dependencies
   <service>/requirements.txt     fully pinned lock (scripts/lock-requirements.sh)
   <service>/Dockerfile           build context is services/
@@ -249,6 +251,10 @@ All targets default to `DEPLOY_MODE=gitops` (homelab). Add `DEPLOY_MODE=kubectl`
 | `make clear` | Return every scenario to baseline |
 | `make fix-printer` | The site lead fixes printer toledo-line1-p2 |
 | `make release-bad` / `make release-good` | Roll vision-gateway to 2.4.1 / back to 2.4.0 |
+| `make autopilot-on` / `make autopilot-off` | Switch the [autopilot](#autopilot-built-in-intermittent-failures) on or off |
+| `make autopilot-status` | Autopilot state, next planned incident and blip, last 20 entries |
+| `make autopilot-trigger [ID=S1]` | Start an autopilot incident now (random scenario without `ID`) |
+| `make demo-clean` | Clean demo: autopilot off and every scenario back to baseline |
 
 `make release-bad` in gitops mode edits the one file that holds the
 vision-gateway version (`k8s/overlays/homelab/vision-gateway-version.yaml`:
@@ -267,7 +273,7 @@ everything to baseline.
 | ID | Command | What it looks like in Datadog | Time to effect |
 |---|---|---|---|
 | S1 FTP/image upload degradation | `make s1` | image-store latency jumps to 8 to 25 s. `ImageUploadTimeout` issues appear in Error Tracking with `image.upload.retry` span events. `comfuel.tank.hold{step:image.upload}` rises and the completion rate falls to roughly 40 percent. Lines may flap to stopped. | 1 to 2 min |
-| S2 DB lock contention | `make s2` | A "batch reconciler" holds an EXCLUSIVE lock on `tank_correlation`. DBM shows lock waits and blocking queries, with occasional deadlocks. `correlation.txn` p95 goes from about 40 ms to several seconds. `CorrelationTxnFailed` issues appear and tanks are held at step 5. | 30 s |
+| S2 DB lock contention | `make s2` | A "batch reconciler" holds an EXCLUSIVE lock on `tank_correlation` for 4 to 10 s at a time (`S2_LOCK_HOLD_MIN/MAX_SECONDS`), longer than the 3 s `DB_LOCK_TIMEOUT_MS`, so roughly 40% of correlation writes fail. DBM shows lock waits and blocking queries, with occasional deadlocks. `correlation.txn` p95 goes from about 40 ms to several seconds. `CorrelationTxnFailed` issues appear and tanks are held at step 5. | 30 s |
 | S3 Bad release | `make release-bad` (or `make s3`) | Deployment Tracking shows vision-gateway 2.4.1. Only toledo line-2 regresses: `SerialBarcodeMismatch` rate about 8 percent, `/checks` latency more than doubles (sleep plus CPU burn, visible in the profiler), and `camera_calibration_stale` warnings appear. | Flux sync plus rollout, 1 to 2 min |
 | S4 Label printer failure | `make s4` | The time series `comfuel.printer.ribbon_pct{printer_id:toledo-line1-p2}` drains and `comfuel.printer.queue_depth` grows. The printer then jams: a `PrinterJam` error and a `printer_jam` log, then `comfuel.line.state{plant:toledo,line:line-1}` drops to 0 and `comfuel.line.downtime_seconds{cause:printer_jam}` accrues. `make fix-printer` (or a Datadog Workflow calling `POST /printers/toledo-line1-p2/spooler-restart` on chaos-controller) clears it. | 2 to 3 min to jam |
 | S5 PLC drift | `make s5` | `comfuel.plc.cycle_time_seconds` drifts upward (about 5 percent per minute, capped at 1.8x) and the weld zone temperature rises with it. `comfuel.plc.fault_code` shows 217, 304 or 512 intermittently. Good for anomaly or forecast monitors. | Gradual, 5+ min |
@@ -279,6 +285,87 @@ everything to baseline.
 S3 note: the regression is baked into the 2.4.1 image (build arg `APP_VERSION`).
 The S3 toggle in chaos-controller is informational only, so the presenter
 can show it in the scenario list.
+
+## Autopilot (built-in intermittent failures)
+
+chaos-controller 1.1.0 runs an autopilot so failures happen on their own while
+the demo environment sits idle. It is on by default and switchable at runtime.
+It only flips the same scenario switches the presenter uses, so every service
+sees it through `GET /scenarios` as usual.
+
+What it does:
+- Incidents: one at a time, picked at random from S1, S2, S4, S5, S6 and S8,
+  never the same scenario twice in a row. S3 and S7 are never automatic. The
+  gap to the next incident is 15 to 25 minutes (about 20 on average), counted
+  from the end of the previous one.
+- Blips: every 5 to 10 minutes, while no incident runs, S1, S2 or S8 is on for
+  20 to 30 seconds. That gives a handful of real errors in Error Tracking and
+  the error logs, without stopping a line or tripping 5 to 10 minute monitors.
+  Tanks arrive every 34 to 46 seconds per line, so a blip of 30 seconds or
+  less hits at most one tank per line. A line only stops after 60 seconds of
+  nothing but holds, which takes at least two held tanks in a row. S8 never
+  holds a tank at all (it fails the request before an outcome is recorded), so
+  S8 blips are the quietest: often zero or one error.
+- Ownership: autopilot only ever switches off what it switched on. While any
+  scenario is enabled by hand, it starts nothing. Once they are all off, it
+  waits a full gap before its next incident. Enabling a scenario by hand during
+  an autopilot incident is fine; the end of the incident leaves it alone. If
+  the presenter enables or disables the very scenario autopilot is running, the
+  scenario becomes theirs and autopilot lets go of it.
+- `POST /scenarios/clear` (`make clear`) still returns everything to baseline
+  and fixes the S4 printer. It also ends any autopilot incident or blip, but
+  does not change whether autopilot is on.
+
+Incident durations per scenario (picked at random within the range), from what
+the services do:
+
+| Scenario | Duration | Why |
+|---|---|---|
+| S1 | 4 to 7 min | Uploads stall 8 to 25 s and most attempts exceed the 12 s client timeout, so about half the tanks are held from the first minute. 4+ minutes gives clear hold counts and time for a hold-only line to pass the 60 s rule. |
+| S2 | 4 to 7 min | Lock waits start within one poll. Same reasoning as S1 for holds and line-down. |
+| S4 | 5 to 6 min | At the 5 s printer tick the queue grows 1 to 3 per tick and the printer jams at 30, so the jam comes 50 to 150 s in (the ribbon drains 2 to 3 percent per tick as well). 5 minutes leaves at least about 2.4 minutes of line down even in the slowest case. At the end autopilot calls the printer fix, as `make clear` does, and the line comes back. |
+| S5 | 10 to 15 min | Drift grows 0.2 to 0.6 percent per 5 s tick, about 5 percent per minute, so 10 to 15 minutes reaches 1.5 to 1.7 times the normal cycle time (cap 1.8). It relaxes within about a minute after. |
+| S6 | 16 to 20 min | retention-job runs every 5 minutes, so this covers at least 3 skipped runs and fort-wayne lag grows visibly. |
+| S8 | 4 to 7 min | 10 percent 500s. Long enough for APM error rate monitors. S8 never stops a line, because the request fails before a tank outcome is recorded. |
+
+Settings (environment of the chaos-controller Deployment, all listed with
+their defaults in `k8s/base/services/chaos-controller.yaml`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AUTOPILOT_ENABLED` | `true` | Start with autopilot on |
+| `AUTOPILOT_SCENARIOS` | `S1,S2,S4,S5,S6,S8` | Incident pool (S3 and S7 are dropped if listed) |
+| `AUTOPILOT_GAP_MIN_SECONDS` / `_MAX_SECONDS` | `900` / `1500` | Gap from the end of one incident to the start of the next |
+| `AUTOPILOT_DURATION_MIN_SECONDS` / `_MAX_SECONDS` | `180` / `360` | Fallback duration for a scenario without its own range |
+| `AUTOPILOT_DURATIONS` | `S1=240-420,S2=240-420,S4=300-360,S5=600-900,S6=960-1200,S8=240-420` | Per-scenario ranges in seconds |
+| `AUTOPILOT_BLIPS_ENABLED` | `true` | Blips on or off |
+| `AUTOPILOT_BLIP_SCENARIOS` | `S1,S2,S8` | Blip pool (only these three are allowed) |
+| `AUTOPILOT_BLIP_MIN_SECONDS` / `_MAX_SECONDS` | `300` / `600` | Time between blips |
+| `AUTOPILOT_BLIP_DURATION_MIN_SECONDS` / `_MAX_SECONDS` | `20` / `30` | Blip length. Keep it well under 34 s (see above). |
+
+API on chaos-controller:
+
+| Call | What it does |
+|---|---|
+| `GET /autopilot` | Flags, the running incident or blip (`scenario`, `started_at`, `ends_at`), next planned incident and blip, scenarios blocking it, settings, and the last 20 incidents and blips |
+| `POST /autopilot/enable` | Switch on. The first incident comes one full gap later. |
+| `POST /autopilot/disable` | Switch off, end the running incident or blip and return what autopilot owned to baseline (S4 printer fixed) |
+| `POST /autopilot/trigger?scenario=S1&duration_seconds=300` | Start an incident now. Both parameters are optional (random scenario, its normal duration). A running blip gives way. Works while autopilot is off; the incident still ends on its own. Returns 409 if an autopilot incident already runs or the scenario is on by hand. |
+
+Each incident and blip logs `autopilot_incident_started` /
+`autopilot_incident_ended` or `autopilot_blip_started` / `autopilot_blip_ended`
+with `scenario`, `kind`, `duration_seconds` and, on the end, `end_reason` and
+`actual_seconds`. Scenario switches made by autopilot log `scenario_enabled` /
+`scenario_disabled` with `source:autopilot`. Incidents (not blips) also get an
+`autopilot.incident` span covering the whole incident, and a Datadog event
+through DogStatsD at start and end, titled for example `ComFuel chaos: S1
+started (autopilot)`, with tags `demo:comfuel`, `env:demo`,
+`source:comfuel-chaos`, `scenario:s1` and `kind:incident`. The events make
+good overlays on dashboards and monitors.
+
+Before a scripted demo, run `make demo-clean` so nothing fires on its own
+during the story. Run `make autopilot-on` afterwards to bring the background
+failures back.
 
 ## Telemetry reference
 
@@ -295,6 +382,7 @@ can show it in the scenario list.
 | `postgres.query` | correlation-db-api, retention-job, seed-history | psycopg integration (`postgres` service in APM) |
 | `printer.jam` | label-printer-sim | `PrinterJam` with stack, then a call to the orchestrator control endpoint |
 | `retention.run`, `retention.plant` | retention-job | One trace per CronJob run |
+| `autopilot.incident` | chaos-controller | One span per autopilot incident, from start to end. Tags `scenario, kind, trigger, duration_seconds, end_reason` |
 
 Exception classes (Error Tracking groups on these): `VisionCheckFailed`,
 `SerialBarcodeMismatch`, `ImageUploadTimeout`, `LogWriteError`,
@@ -358,7 +446,8 @@ the `comfuel` namespace. Counters get the `.count` suffix from the check.
 Notable events: `tank_completed`, `tank_hold`, `step_failed`, `line_down`,
 `line_up`, `printer_jam`, `camera_calibration_stale`, `serial_barcode_mismatch`,
 `image_upload_retry`, `plc_fault`, `report_cache_growth`, `scenario_enabled`,
-`scenario_disabled`.
+`scenario_disabled`, `autopilot_incident_started`, `autopilot_incident_ended`,
+`autopilot_blip_started`, `autopilot_blip_ended`.
 
 ## Datadog features by service
 
@@ -373,7 +462,7 @@ Notable events: `tank_completed`, `tank_hold`, `step_failed`, `line_down`,
 | reporting-service | APM (rehydration path, slow DB-backed report), Kubernetes OOMKilled events and restarts (S7), Live Containers, Synthetics API target |
 | retention-job | CronJob in the Orchestrator Explorer, DogStatsD retention metrics, audit logs |
 | load-generator | Trace roots, DogStatsD |
-| chaos-controller | Synthetics target, scenario change logs (good for event overlays) |
+| chaos-controller | Synthetics target, scenario change logs, autopilot incident spans and Datadog events (good for event overlays) |
 | comfuel-postgres | Postgres integration with DBM, logs, Unified Service Tagging |
 
 ## Postgres Database Monitoring
@@ -532,9 +621,15 @@ It proves that:
   `serial_number`;
 - S1, S2, S4, S6 and S8 behave as described, and `POST /scenarios/clear`
   returns to baseline;
+- the autopilot (off in the smoke stack, `AUTOPILOT_ENABLED=false`) runs a
+  blip and a triggered incident that each end on their own, sends the start and
+  end events for the incident only, and leaves nothing enabled when switched off;
 - OpenMetrics output is valid;
 - TCP 2121 answers;
 - vision-gateway 2.4.1 regresses only on toledo line-2.
+
+Unit tests for the autopilot scheduler run on the host with pytest:
+`python -m pytest services/chaos-controller/test_autopilot.py`.
 
 Images must be built first (`make build-homelab`). `KEEP=1 test/smoke.sh` leaves
 the stack up for poking around; `docker compose -f test/docker-compose.yml --profile jobs down -v` removes it.

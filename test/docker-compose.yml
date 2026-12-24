@@ -102,8 +102,18 @@ services:
 
   chaos-controller:
     <<: *py
-    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/chaos-controller:1.0.0
-    environment: {<<: *dd-env, DD_SERVICE: chaos-controller, DD_VERSION: 1.0.0}
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/chaos-controller:1.1.0
+    # Autopilot stays off so it cannot disturb the scenario checks; the smoke test
+    # switches it on near the end with these tiny blip timings.
+    environment:
+      <<: *dd-env
+      DD_SERVICE: chaos-controller
+      DD_VERSION: 1.1.0
+      AUTOPILOT_ENABLED: "false"
+      AUTOPILOT_BLIP_MIN_SECONDS: "3"
+      AUTOPILOT_BLIP_MAX_SECONDS: "5"
+      AUTOPILOT_BLIP_DURATION_MIN_SECONDS: "2"
+      AUTOPILOT_BLIP_DURATION_MAX_SECONDS: "3"
 
   vision-gateway:
     <<: *py
@@ -112,8 +122,8 @@ services:
 
   correlation-db-api:
     <<: *py
-    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/correlation-db-api:1.0.0
-    environment: {<<: *dd-env, DD_SERVICE: correlation-db-api, DD_VERSION: 1.0.0, LINE_EVAL_SECONDS: "2"}
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/correlation-db-api:1.0.1
+    environment: {<<: *dd-env, DD_SERVICE: correlation-db-api, DD_VERSION: 1.0.1, LINE_EVAL_SECONDS: "2"}
     depends_on:
       postgres: {condition: service_healthy}
       statsd: {condition: service_started}

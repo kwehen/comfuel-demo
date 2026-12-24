@@ -6,6 +6,7 @@
 
 DEPLOY_MODE ?= gitops
 APP_VERSION ?= 1.0.0
+CHAOS_VERSION ?= 1.1.0
 DD_SITE     ?= datadoghq.com
 NAMESPACE   := comfuel
 SERVICES    := chaos-controller vision-gateway quality-orchestrator image-store correlation-db-api \
@@ -27,7 +28,7 @@ CURL := curl -fsS -X POST
 
 .PHONY: help lock build build-homelab push secrets datadog-secret datadog deploy up wait status down \
         seed smoke check-manifests scenario clear s1 s2 s3 s4 s5 s6 s7 s8 fix-printer \
-        release-bad release-good
+        release-bad release-good autopilot-on autopilot-off autopilot-status autopilot-trigger demo-clean
 
 help: ## Show this help
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-16s %s\n", $$1, $$2}'
@@ -36,7 +37,7 @@ lock: ## Re-resolve services/*/requirements.in into pinned requirements.txt (in 
 	scripts/lock-requirements.sh
 
 build: ## Build all images; in kubectl mode also import them into k3s containerd
-	REGISTRY=$(REGISTRY) APP_VERSION=$(APP_VERSION) scripts/build-images.sh
+	REGISTRY=$(REGISTRY) APP_VERSION=$(APP_VERSION) CHAOS_VERSION=$(CHAOS_VERSION) scripts/build-images.sh
 ifneq ($(DEPLOY_MODE),gitops)
 	@for svc in $(SERVICES); do \
 	  for img in $$(docker images --format '{{.Repository}}:{{.Tag}}' "$(REGISTRY)/$$svc"); do \
@@ -46,7 +47,7 @@ ifneq ($(DEPLOY_MODE),gitops)
 endif
 
 build-homelab: ## Build all images with the Harbor names (registry.home.kamau.cloud/comfuel/...)
-	REGISTRY=registry.home.kamau.cloud/comfuel APP_VERSION=$(APP_VERSION) scripts/build-images.sh
+	REGISTRY=registry.home.kamau.cloud/comfuel APP_VERSION=$(APP_VERSION) CHAOS_VERSION=$(CHAOS_VERSION) scripts/build-images.sh
 
 push: ## Push all images (both vision-gateway versions) to REGISTRY
 	@for svc in $(SERVICES); do \
@@ -143,6 +144,18 @@ s8: ## Enable S8 host green, app broken
 
 fix-printer: ## The site lead fixes printer toledo-line1-p2
 	$(CURL) $(CHAOS_URL)/printers/toledo-line1-p2/fix; echo
+
+autopilot-on: ## Turn the autopilot (intermittent failures) on
+	$(CURL) $(CHAOS_URL)/autopilot/enable; echo
+autopilot-off: ## Turn the autopilot off and end what it is running
+	$(CURL) $(CHAOS_URL)/autopilot/disable; echo
+autopilot-status: ## Show autopilot state, next planned times and history
+	@curl -fsS $(CHAOS_URL)/autopilot | python3 -m json.tool
+autopilot-trigger: ## Start an autopilot incident now: make autopilot-trigger [ID=S1]
+	$(CURL) "$(CHAOS_URL)/autopilot/trigger$(if $(ID),?scenario=$(ID))"; echo
+demo-clean: ## Clean demo: autopilot off and every scenario back to baseline
+	$(CURL) $(CHAOS_URL)/autopilot/disable; echo
+	$(CURL) $(CHAOS_URL)/scenarios/clear; echo
 
 release-bad: ## Roll vision-gateway to 2.4.1 (gitops: edit, commit, push; kubectl: set image)
 	$(call release,2.4.0,2.4.1)

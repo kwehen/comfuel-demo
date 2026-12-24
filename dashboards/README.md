@@ -43,7 +43,7 @@ Extra metric used: `comfuel.loadgen.response` (tags plant, status_class), which 
 - One retention run (toledo, 13:50 UTC Dec 24) lost its `records_archived` count, probably a UDP packet lost at pod exit. The emitter should flush and wait briefly before exiting.
 - `company:comfuel` exists on nothing. Metrics also carry `env:prod` from the cluster agent's host tag; every query filters `env:demo`.
 - Dashboards accept only `team:` tags, so `demo:comfuel` is in the description instead.
-- No monitors and no Synthetics tests exist yet: the monitor summary is empty and the Synthetics area is a note.
+- No Synthetics tests exist yet: the Synthetics area is a note.
 - OOMKilled terminations show up only after one happens (S7).
 
 ## Threshold and layout choices
@@ -55,25 +55,29 @@ Extra metric used: `comfuel.loadgen.response` (tags plant, status_class), which 
 - Records archived: green 99.5%+, yellow 98 to 99.5%, red below 98%.
 - Downtime causes: the stacked chart uses business names; the top list shows raw cause values, with a mapping note.
 
-## Recommended monitors (not created)
+## Monitors (created)
 
-| Monitor | Query idea | Threshold | Tags |
-|---|---|---|---|
-| Line stopped | `min:comfuel.line.state{env:demo} by {plant,line}` | < 1 for 2 min | audience:business |
-| Completion rate low | `completed / (started + 5xx)` over 10 min | warn < 99%, alert < 95% | audience:business |
-| Downtime building | `sum(last_1h):comfuel.line.downtime_seconds{env:demo}.as_count()` | warn > 300, alert > 1800 | audience:business |
-| Late shipments | `sum(last_4h):comfuel.shipment.late{env:demo} by {oem}.as_count()` | alert >= 6 | audience:business |
-| Archive backlog | `max(last_15m):comfuel.retention.lag_records{env:demo} by {plant}.fill(null)` | > 0 for 3 runs | audience:business |
-| Printer needs attention | ribbon or label stock < 5%, or `comfuel.printer.up` < 1, or jams > 0 | alert | audience:business |
-| SLO burn rate | Tank completion success | 14.4x over 1h / 6x over 6h | audience:business |
-| Service error rate | `trace.fastapi.request.errors / hits` by service | alert > 5% for 5 min | team:sales-engineering |
-| vision-gateway latency | p95 `trace.fastapi.request{service:vision-gateway}` | 2x baseline, or a Watchdog / deployment monitor | team:sales-engineering |
-| image-store latency | p95 `post_/uploads` | > 5 s for 5 min | team:sales-engineering |
-| Postgres contention | `postgresql.activity.blocked_connections` > 0, `postgresql.deadlocks.count` > 0 | 5 min | team:sales-engineering |
-| PLC drift | anomaly on `comfuel.plc.cycle_time_seconds` by plant,line | agile, 2 bounds | team:sales-engineering |
-| reporting-service memory | working set > 85% of 256Mi, or OOMKilled | alert | team:sales-engineering |
+`monitors.py` creates or updates 15 monitors (idempotent by name; `--apply` to write, without it only validates). All are tagged `demo:comfuel`, `env:demo`, `team:sales-engineering` and `audience:business` or `audience:technical`. They have no notification handles yet; each message has a "Notify:" line where a Slack, Teams or PagerDuty handle goes. Thresholds were checked against 20 hours of baseline data (none would have fired) and sit above it, so autopilot incidents fire them and its 20 to 40 second blips do not.
 
-Tag all of them `demo:comfuel` and `env:demo` so the business monitor summary picks up the business ones.
+| Monitor | Audience | Query (short) | Thresholds | Fires on |
+|---|---|---|---|---|
+| Production line stopped | business | `max(last_2m)` of `min:comfuel.line.state` by plant,line | < 1 | S1, S2, S4 |
+| First-pass completion below target | business | completed / started by plant, 15 min | warn < 94%, crit < 90% (baseline low 95.6%) | S1, S2 |
+| Line downtime is costing money | business | downtime seconds by plant, 30 min | warn > 180 s, crit > 600 s | S1, S2, S4 |
+| Late shipments piling up | business | late shipments, 1 h, all OEMs | warn >= 3, crit >= 5 (baseline max 2) | S1, S2 |
+| Audit records not archived | business | `max:retention.lag_records` by plant, 10 min | warn > 20, crit > 40 | S6 |
+| Label printer about to run out | business | ribbon stayed under 4% for 3 min, by printer | crit < 4% | S4 |
+| Label printer jammed | business | jam count by printer, 5 min | > 0 | S4 |
+| Tank completion SLO burning fast | business | SLO burn rate, 1 h and 5 min windows | warn 6x, crit 14.4x | S1, S2 |
+| Service error rate high | technical | fastapi.request errors / hits by service, 10 min | warn > 4.5%, crit > 7% (baseline max 3.3%) | S8, S1 |
+| image-store upload latency high | technical | p75 `post_/uploads`, 10 min | warn > 2 s, crit > 5 s | S1 |
+| Postgres lock contention | technical | avg blocked connections, 5 min | warn > 0.5, crit > 1 | S2 |
+| Postgres deadlocks | technical | deadlocks, 10 min | > 2 | S2 |
+| PLC cycle time anomaly | technical | `anomalies(..., 'agile', 2)` by plant,line, 10 min alert window | above band | S5 |
+| Pod restarting | technical | change in container restarts by service, 10 min | > 0 | S7 (manual) |
+| Barcode mismatches spiking | technical | log count `@error.kind:SerialBarcodeMismatch` by plant,line, 30 min | >= 3 | S3 (manual) |
+
+The business ones show on the Plant Operations dashboard (monitor summary filtered on `audience:business`).
 
 ## Recommended Synthetics tests (not created)
 

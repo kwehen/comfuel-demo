@@ -1,0 +1,17 @@
+{
+  "[ComFuel] Production line stopped: {{plant.name}} {{line.name}}": 357472748,
+  "[ComFuel] First-pass completion below target: {{plant.name}}": 357472751,
+  "[ComFuel] Line downtime is costing money: {{plant.name}}": 357472757,
+  "[ComFuel] Late shipments piling up": 357472758,
+  "[ComFuel] Audit records not archived: {{plant.name}}": 357472759,
+  "[ComFuel] Label printer about to run out: {{printer_id.name}}": 357472760,
+  "[ComFuel] Label printer jammed: {{printer_id.name}}": 357472761,
+  "[ComFuel] Tank completion SLO burning fast": 357472762,
+  "[ComFuel] {{service.name}} error rate high": 357472764,
+  "[ComFuel] image-store upload latency high": 357472765,
+  "[ComFuel] Postgres lock contention": 357472769,
+  "[ComFuel] Postgres deadlocks": 357472772,
+  "[ComFuel] PLC cycle time anomaly: {{plant.name}} {{line.name}}": 357472776,
+  "[ComFuel] Pod restarting: {{service.name}}": 357472779,
+  "[ComFuel] Barcode mismatches spiking: {{@plant.name}} {{@line.name}}": 357472781
+}

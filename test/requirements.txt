@@ -1,3 +1,5 @@
-# Host-side requirements for test/check_manifests.py (kubectl must be on PATH).
+# Host-side requirements for test/check_manifests.py (kubectl must be on PATH)
+# and the autopilot unit tests (services/chaos-controller/test_autopilot.py).
 # The smoke test itself runs inside containers and needs only Docker.
 pyyaml==6.0.5
+pytest==9.2.0

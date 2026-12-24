@@ -1,7 +1,7 @@
 # Build from the services/ directory: docker build -f chaos-controller/Dockerfile services/
 FROM python:3.12.16-slim-trixie
 
-ARG APP_VERSION=1.0.0
+ARG APP_VERSION=1.1.0
 ARG GIT_COMMIT_SHA=unknown
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -18,7 +18,7 @@ COPY chaos-controller/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 COPY common/comfuel_common /app/comfuel_common
-COPY chaos-controller/main.py /app/main.py
+COPY chaos-controller/main.py chaos-controller/autopilot.py /app/
 
 USER 10001:10001
 EXPOSE 8080

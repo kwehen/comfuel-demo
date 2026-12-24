@@ -39,7 +39,12 @@ DB_FAIL_RATE = env_float("DB_FAIL_RATE", 0.0003)
 RETENTION_YEARS = env_int("RETENTION_YEARS", 7)
 
 # Main pool: lock_timeout turns long S2 lock waits into errors.
-main_pool = Pool(env_int("DB_POOL_SIZE", 12), options=("SET lock_timeout = '4s'", "SET statement_timeout = '15s'"))
+LOCK_TIMEOUT_MS = env_int("DB_LOCK_TIMEOUT_MS", 3000)
+# S2 locker holds its table lock longer than LOCK_TIMEOUT_MS most of the time, so roughly 40% of
+# correlation writes fail with lock timeouts (enough holds to stop a line, cause correlation.txn).
+S2_HOLD = (env_float("S2_LOCK_HOLD_MIN_SECONDS", 4.0), env_float("S2_LOCK_HOLD_MAX_SECONDS", 10.0))
+main_pool = Pool(env_int("DB_POOL_SIZE", 12),
+                 options=(f"SET lock_timeout = '{LOCK_TIMEOUT_MS}ms'", "SET statement_timeout = '15s'"))
 state_pool = Pool(4, options=("SET statement_timeout = '5s'",))
 
 
@@ -272,7 +277,7 @@ def _s2_locker() -> None:
             conn = conn if conn and not conn.closed else connect(application_name="comfuel-batch-reconciler")
             with conn.transaction():
                 conn.execute("LOCK TABLE tank_correlation IN EXCLUSIVE MODE")
-                time.sleep(random.uniform(2.0, 6.0))
+                time.sleep(random.uniform(*S2_HOLD))
                 conn.execute("UPDATE plant_stats SET updated_at = now()")
                 time.sleep(random.uniform(0.2, 1.0))
         except psycopg.Error as exc:

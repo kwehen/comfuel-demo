@@ -271,6 +271,44 @@ def scenario_clear() -> None:
     check("clear: all lines running", bool(lines_ok))
 
 
+def scenario_autopilot() -> None:
+    """Autopilot is off in the smoke stack; switch it on with tiny blip timings, then off again."""
+    def status() -> dict:
+        return httpx.get(f"{CHAOS}/autopilot", timeout=10).json()
+
+    since = time.time()
+    check("autopilot: off by configuration in the smoke stack", status()["enabled"] is False)
+    httpx.post(f"{CHAOS}/autopilot/enable", timeout=10).raise_for_status()
+    blip = wait_for(lambda: next((h for h in status()["history"] if h["kind"] == "blip"), None), 40, 0.5)
+    check("autopilot: a blip starts and ends on its own",
+          bool(blip) and blip["scenario"] in ("S1", "S2", "S8") and blip["end_reason"] == "completed",
+          json.dumps(blip))
+    resp = httpx.post(f"{CHAOS}/autopilot/trigger", params={"scenario": "S8", "duration_seconds": 6}, timeout=10)
+    started = resp.status_code == 200 and resp.json()["kind"] == "incident"
+    enabled = {s["id"] for s in httpx.get(f"{CHAOS}/scenarios").json()["scenarios"] if s["enabled"]}
+    check("autopilot: trigger starts an S8 incident now", started and "S8" in enabled, resp.text[:200])
+    inc_id = resp.json().get("id") if started else None
+    ended = wait_for(lambda: next((h for h in status()["history"] if h["id"] == inc_id), None), 30, 0.5)
+    check("autopilot: the incident ends on its own after its duration",
+          bool(ended) and ended["end_reason"] == "completed" and 5 <= ended["actual_seconds"] <= 9, json.dumps(ended))
+    events = [line for _, line in httpx.get(f"{SD}/packets", params={"since": since}, timeout=30).json()
+              if line.startswith("_e{")]
+    for phase in ("started", "ended"):
+        mine = [e for e in events if f"ComFuel chaos: S8 {phase} (autopilot)" in e]
+        check(f"autopilot: DogStatsD event 'S8 {phase}' with demo tags",
+              bool(mine) and all(t in mine[0] for t in ("demo:comfuel", "source:comfuel-chaos", "scenario:s8",
+                                                        "kind:incident")), f"{len(events)} events")
+    check("autopilot: no DogStatsD events for blips", not any("blip" in e for e in events))
+    spans = wait_for(lambda: [sp for sp in all_spans() if sp["name"] == "autopilot.incident"
+                              and sp.get("meta", {}).get("end_reason") == "completed"], 20, 2) or []
+    check("autopilot: autopilot.incident span covers the incident",
+          any(sp["resource"] == "S8" and sp["duration"] >= 5e9 for sp in spans), f"{len(spans)} spans")
+    off = httpx.post(f"{CHAOS}/autopilot/disable", timeout=10).json()
+    states = httpx.get(f"{CHAOS}/scenarios").json()["scenarios"]
+    check("autopilot: disable ends everything it owned",
+          off["enabled"] is False and off["current"] is None and not any(s["enabled"] for s in states))
+
+
 # ---------------------------------------------------------------- other surfaces
 def check_openmetrics() -> None:
     expected = {
@@ -331,7 +369,8 @@ def phase_run() -> None:
     check("reporting-service /report/daily", httpx.get(f"{REPORT}/report/daily", timeout=60).status_code == 200)
     check_tcp()
     check_openmetrics()
-    for fn in (scenario_s1, scenario_s2, scenario_s4, scenario_s6, scenario_s8, scenario_clear):
+    for fn in (scenario_s1, scenario_s2, scenario_s4, scenario_s6, scenario_s8, scenario_clear,
+               scenario_autopilot):
         print(f"--- {fn.__name__}", flush=True)
         try:
             fn()
