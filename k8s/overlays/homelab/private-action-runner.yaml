@@ -1,0 +1,109 @@
+# Datadog Private Action Runner for the ComFuel demo (homelab only).
+# It lets a Datadog Workflow call plant-side HTTP endpoints that are not reachable from the
+# internet: the workflow "ComFuel: restart label printer spooler" calls
+#   POST http://chaos-controller.comfuel.svc.cluster.local:8080/printers/<id>/spooler-restart
+# through this runner. The runner only pulls work from Datadog (mode: pull, no inbound port)
+# and may only run com.datadoghq.http.request.
+#
+# Identity: enrolled once as "comfuel-plant-runner" (owned runner, Connections model).
+# URN and private key live in Vault kube/comfuel-par and never in git.
+# The image needs an x86-64-v3 CPU (AVX2); the Talos nodes use CPU type host (i7-10710U).
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: comfuel-par-config
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault-backend
+    kind: ClusterSecretStore
+  target:
+    name: comfuel-par-config
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      data:
+        config.yaml: |
+          ddBaseURL: https://app.datadoghq.com
+          urn: {{ .RUNNER_URN }}
+          privateKey: {{ .RUNNER_PRIVATE_KEY }}
+          modes:
+            - pull
+          port: 9016
+          tags: []
+          actionsAllowlist:
+            - com.datadoghq.http.request
+          httpTimeoutSeconds: 30
+  data:
+    - secretKey: RUNNER_URN
+      remoteRef: {key: kube/comfuel-par, property: RUNNER_URN}
+    - secretKey: RUNNER_PRIVATE_KEY
+      remoteRef: {key: kube/comfuel-par, property: RUNNER_PRIVATE_KEY}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: private-action-runner
+  labels:
+    app.kubernetes.io/name: private-action-runner
+    app.kubernetes.io/part-of: comfuel
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/service: comfuel-plant-runner
+    tags.datadoghq.com/version: v1.22.3
+spec:
+  replicas: 1
+  minReadySeconds: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: private-action-runner
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: private-action-runner
+        app.kubernetes.io/part-of: comfuel
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/service: comfuel-plant-runner
+        tags.datadoghq.com/version: v1.22.3
+        # Not a Python service: keep Datadog SSI from injecting (its hostPath volume breaks PSA restricted).
+        admission.datadoghq.com/enabled: "false"
+      annotations:
+        ad.datadoghq.com/runner.logs: '[{"source":"private-action-runner","service":"comfuel-plant-runner"}]'
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 501
+        runAsGroup: 501
+        fsGroup: 501
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: runner
+          image: gcr.io/datadoghq/private-action-runner:v1.22.3
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DD_PRIVATE_RUNNER_CONFIG_DIR
+              value: /etc/dd-action-runner/config
+          ports:
+            - name: http
+              containerPort: 9016
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/dd-action-runner/config
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: comfuel-par-config

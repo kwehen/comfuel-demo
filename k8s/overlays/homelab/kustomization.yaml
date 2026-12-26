@@ -8,6 +8,7 @@ resources:
   - ../../base
   - external-secrets.yaml
   - loadbalancers.yaml
+  - private-action-runner.yaml
 # vision-gateway is not listed: its full image reference lives in vision-gateway-version.yaml.
 images:
   - name: comfuel/chaos-controller
