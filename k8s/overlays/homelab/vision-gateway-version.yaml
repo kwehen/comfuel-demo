@@ -1,5 +1,5 @@
 # The ONE place the vision-gateway release is set in the homelab overlay.
-# `make release-bad` changes every 2.4.0 below to 2.4.1 and pushes; `make release-good`
+# `make release-bad` swaps the good release for the bad one (S3) and pushes; `make release-good`
 # changes it back. Flux applies the change within about a minute, and Datadog
 # Deployment Tracking shows the new version (S3 bad release scenario).
 apiVersion: apps/v1

@@ -168,6 +168,31 @@ MONITORS = [
             "Check container memory against its limit and the previous container's logs.",
             "{{service.name}} has stopped restarting.", TECH),
         "technical", {"critical": 0}, 3),
+    # Camera app (vision-gateway). Symptom-first: per-line camera check time. S3 (2.4.1) doubles it on
+    # toledo line-2 (about 330 ms to 650 ms); the highest 10 min average across all lines in 30 h of
+    # baseline was 496 ms. The message is a root-cause walkthrough for the demo.
+    mon("[ComFuel] Camera inspection slowing the line: {{plant.name}} {{line.name}}", "metric alert",
+        "avg(last_10m):avg:comfuel.step.duration{env:demo,step:vision.checks} by {plant,line} > 580",
+        "{{#is_alert}}Camera checks on **{{plant.name}} {{line.name}}** average **{{value}} ms** over 10 minutes "
+        "(normal is about 330 ms).\n\n"
+        "**Business impact:** every tank waits on the camera, so the line slows; if the camera also misreads "
+        "serials, tanks are held at the barcode check and shipments slip.\n\n"
+        "**Walk it to root cause:**\n"
+        "1. Application Layer dashboard, *Tank completion workflow*: vision.checks is the slow step "
+        "and holds at serial.barcode.match rise on this line only. " + TECH + "?tpl_var_plant={{plant.name}}"
+        "&tpl_var_line={{line.name}}\n"
+        "2. APM traces: `service:quality-orchestrator operation_name:tank.complete @plant:{{plant.name}} "
+        "@line:{{line.name}}`. Open a slow or held tank: the vision.checks span calls vision-gateway, and the "
+        "barcode span carries SerialBarcodeMismatch.\n"
+        "3. On the vision-gateway span, check `version`: 2.4.1. *Release comparison* (2.4.0 vs 2.4.1) and "
+        "the deployment marker show the regression started with the rollout.\n"
+        "4. Logs from that trace: `service:vision-gateway camera_calibration_stale`, the new release ships "
+        "a stale camera calibration for this line.\n"
+        "5. Fix: roll back to 2.4.0 (`make release-good`); this monitor recovers within about 10 minutes.\n"
+        "{{/is_alert}}\n{{#is_warning}}Camera checks on {{plant.name}} {{line.name}} are slowing "
+        "({{value}} ms).{{/is_warning}}\n{{#is_recovery}}Camera checks on {{plant.name}} {{line.name}} are back "
+        "to normal.{{/is_recovery}}\n\nDashboard: " + TECH + "\n\n" + NOTIFY,
+        "technical", {"critical": 580, "warning": 530}, 2, extra_tags=["service:vision-gateway"]),
     mon("[ComFuel] Barcode mismatches spiking: {{@plant.name}} {{@line.name}}", "log alert",
         'logs("env:demo service:vision-gateway @error.kind:SerialBarcodeMismatch").index("*")'
         '.rollup("count").by("@plant,@line").last("30m") >= 3',

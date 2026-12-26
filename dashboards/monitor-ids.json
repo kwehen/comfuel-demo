@@ -14,5 +14,6 @@
   "[ComFuel] PLC cycle time anomaly: {{plant.name}} {{line.name}}": 357472776,
   "[ComFuel] PLC cycle time drifting up: {{plant.name}} {{line.name}}": 357496151,
   "[ComFuel] Pod restarting: {{service.name}}": 357472779,
+  "[ComFuel] Camera inspection slowing the line: {{plant.name}} {{line.name}}": 357712120,
   "[ComFuel] Barcode mismatches spiking: {{@plant.name}} {{@line.name}}": 357472781
 }
