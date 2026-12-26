@@ -16,6 +16,7 @@ SLO: **ComFuel: Tank completion success** (metric SLO, 99.5% over 7 and 30 days,
 - `validate_dashboards.py`: runs every widget query and reports which return data. Example: `python validate_dashboards.py plant=toledo hours=1`.
 - `monitors.py`: creates or updates the monitors (see below).
 - `monitor_status.py`: prints the autopilot's current incident and every ComFuel monitor that is not OK (`--all` for every monitor). Handy during a demo.
+- `workflow.py`: creates or updates the Workflow Automation workflow (see below); `run_workflow.py [printer_id]` runs it through its API trigger and prints the result.
 - `ddapi.py`: API helper. Reads `DD_API_KEY`, `DD_APP_KEY` (environment or `DD_ENV_FILE`) and `DD_SITE`; never prints them.
 
 Dollar estimates are constants at the top of `build_dashboards.py` (`LINE_HOUR_COST = 45000`, `TANK_REVENUE = 220`). Change them for a customer and rerun with `--apply`.
@@ -115,3 +116,27 @@ Sparse metrics (late shipments, downtime, jams, deadlocks, lock waits, error cou
 - HTTP `GET /healthz` on each service, every 1 minute, from a Private Location in the cluster (ClusterIP names) or against 10.0.4.91 (ports 8080 to 8084).
 - TCP test on image-store port 2121 ("FTP server is reachable"), every 1 minute.
 - API test `GET /report/tank/{serial}` on reporting-service (8081), assert 200 and response time under 2 s.
+
+
+## Workflow Automation: restart a printer spooler
+
+**Workflow:** [ComFuel: Restart label printer spooler](https://app.datadoghq.com/workflow/97fbe0e4-b017-458f-af06-305336f4300e) (published, owner Kwesi). Input `printer_id` (default `toledo-line1-p2`). Triggers: dashboard (the **Fix it from here** widget in *Label printer readiness* on Plant Operations), API, and monitor (not attached to any monitor yet).
+
+Steps, both through the private action runner:
+1. `Restart_spooler`: `POST http://label-printer-sim.comfuel.svc.cluster.local:8080/printers/{printer_id}/spooler-restart`
+2. `Confirm_printer_status`: `GET .../printers/{printer_id}`; the workflow output `printer_state` should read `ready` or `printing`.
+
+**How it reaches the plant:** a standalone Datadog Private Action Runner, `comfuel-plant-runner`, runs in namespace `comfuel` (`k8s/overlays/homelab/private-action-runner.yaml`). It only pulls work from Datadog (no inbound port) and may only run `com.datadoghq.http.request`. Its identity (URN and private key) is in Vault `kube/comfuel-par` and reaches the pod through an ExternalSecret. The HTTP connection `comfuel-plant-printers` (no auth, base URL above) is bound to that runner; it was created in the UI because the public API cannot bind a connection to a runner.
+
+**What a restart does in the simulator** (label-printer-sim 1.0.1): clears the jam and the queue, puts the ribbon back to at least 60%, brings the paired line back up, and clears the S4 fault for the rest of that S4 run so the printer stays fixed. The fault returns the next time S4 starts.
+
+**Verified Dec 26:** S4 jammed toledo-line1-p2 at 01:53:44 and stopped toledo line-1; *Label printer jammed*, *Label printer falling behind* and *Production line stopped* fired. The workflow ran at 01:55:58 (2 s, output `printing`), the line was back up at 01:55:59, the printer stayed up for the rest of the S4 run, and all three monitors recovered.
+
+### Demo script
+
+1. Start the printer failure: `make autopilot-trigger ID=S4` (or wait for autopilot). It jams about 70 s later.
+2. Plant Operations: *Printers down right now* turns red, *Lines stopped right now* shows 1, and the jam and line-stopped alerts appear in *Alerts that matter to the business*.
+3. Click **Run Workflow** on *Fix it from here: restart a printer spooler* (printer `toledo-line1-p2`). Open the run to show both steps succeed and the output state.
+4. Back on the dashboard: printers down and lines stopped return to 0 within about a minute, and the alerts recover.
+5. Say it plainly: *in this demo the workflow restarts a simulated spooler. In your plants the same step would open a ticket, page the site lead, or run a scripted fix on the print server, through a runner that sits inside your network.*
+6. Optional: attach the workflow to the *Label printer jammed* monitor (Configure notifications > Add Workflow) to show the same fix running automatically.

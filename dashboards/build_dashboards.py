@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LINE_HOUR_COST = 45000   # estimated cost of one line-down hour (replace with customer number)
 TANK_REVENUE = 220       # estimated revenue per tank (replace with customer number)
 SLO_ID = os.environ.get("COMFUEL_SLO_ID", "76fef0565616537881e04d7a32cbd11b")
+WORKFLOW_ID = "97fbe0e4-b017-458f-af06-305336f4300e"  # ComFuel: Restart label printer spooler (workflow.py)
 DEPLOY_EVENTS = [{"q": "source:change_tracking service:vision-gateway"}]
 
 GREEN, YELLOW, RED = "white_on_green", "white_on_yellow", "white_on_red"
@@ -256,17 +257,21 @@ def business():
         qv("Printers down right now · goal 0",
            [mq("a", f"sum:comfuel.printer.up{{{BPL}}} by {{printer_id}}", "last")],
            fml("count_not_null(a) - count_nonzero(a)", "Printers down",
-               conditional=cf(("<=", 0, GREEN), (">", 0, RED))), w=4, custom_unit="printers"),
+               conditional=cf(("<=", 0, GREEN), (">", 0, RED))), w=3, custom_unit="printers"),
         qv("Printers needing attention (labels backing up or supplies under 5%) · goal 0",
            [mq("a", f"max:comfuel.printer.queue_depth{{{BPL}}} by {{printer_id}}", "last"),
             mq("b", f"avg:comfuel.printer.ribbon_pct{{{BPL}}} by {{printer_id}}", "last"),
             mq("c", f"avg:comfuel.printer.label_stock_pct{{{BPL}}} by {{printer_id}}", "last")],
            fml("count_not_null(cutoff_min(a, 9)) + count_not_null(cutoff_max(b, 5)) + count_not_null(cutoff_max(c, 5))",
-               "Printers", conditional=cf(("<=", 0, GREEN), (">", 0, RED))), w=4, custom_unit="printers"),
+               "Printers", conditional=cf(("<=", 0, GREEN), (">", 0, RED))), w=3, custom_unit="printers"),
         qv("Label printer jams · goal 0",
            [mq("a", f"sum:comfuel.printer.jam.count{{{BPL}}}.as_count()")],
-           fml("default_zero(a)", "Jams", conditional=cf(("<", 1, GREEN), (">=", 1, RED))), w=4,
+           fml("default_zero(a)", "Jams", conditional=cf(("<", 1, GREEN), (">=", 1, RED))), w=3,
            custom_unit="jams"),
+        # Workflow Automation: restarts a printer spooler through the plant's private action runner.
+        W({"type": "run_workflow", "title": "Fix it from here: restart a printer spooler",
+           "title_size": "16", "title_align": "left", "workflow_id": WORKFLOW_ID,
+           "inputs": [{"name": "printer_id", "value": "toledo-line1-p2"}]}, 3, 2),
     ])
 
     g = group("Alerts that matter to the business", "gray", [
