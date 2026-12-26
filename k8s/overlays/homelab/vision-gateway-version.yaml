@@ -7,16 +7,16 @@ kind: Deployment
 metadata:
   name: vision-gateway
   labels:
-    tags.datadoghq.com/version: "2.4.1"
+    tags.datadoghq.com/version: "2.4.0"
 spec:
   template:
     metadata:
       labels:
-        tags.datadoghq.com/version: "2.4.1"
+        tags.datadoghq.com/version: "2.4.0"
     spec:
       containers:
         - name: vision-gateway
-          image: registry.home.kamau.cloud/comfuel/vision-gateway:2.4.1
+          image: registry.home.kamau.cloud/comfuel/vision-gateway:2.4.0
           env:
             - name: DD_VERSION
-              value: "2.4.1"
+              value: "2.4.0"
