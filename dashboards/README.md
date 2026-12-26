@@ -59,7 +59,7 @@ Extra metric used: `comfuel.loadgen.response` (tags plant, status_class), which 
 
 ## Monitors (created)
 
-`monitors.py` creates or updates 16 monitors (idempotent by name; `--apply` to write, without it only validates). All are tagged `demo:comfuel`, `env:demo`, `team:sales-engineering` and `audience:business` or `audience:technical`. They have no notification handles yet; each message has a "Notify:" line where a Slack, Teams or PagerDuty handle goes. Thresholds were checked against 20 hours of baseline data (none would have fired) and sit above it, so autopilot incidents fire them and its 20 to 40 second blips do not.
+`monitors.py` creates or updates 17 monitors (idempotent by name; `--apply` to write, without it only validates). All are tagged `demo:comfuel`, `env:demo`, `team:sales-engineering` and `audience:business` or `audience:technical`. They have no notification handles yet; each message has a "Notify:" line where a Slack, Teams or PagerDuty handle goes. Thresholds were checked against 20 hours of baseline data (none would have fired) and sit above it, so autopilot incidents fire them and its 20 to 40 second blips do not.
 
 | Monitor | Audience | Query (short) | Thresholds | Fires on |
 |---|---|---|---|---|
@@ -78,6 +78,7 @@ Extra metric used: `comfuel.loadgen.response` (tags plant, status_class), which 
 | PLC cycle time anomaly | technical | `anomalies(..., 'basic', 3)` by plant,line, 80% of last 5 min above band | above band | S5 |
 | PLC cycle time drifting up | technical | `pct_change` of 5 min avg vs 30 min ago, by plant,line | warn > 8%, crit > 15% | S5 |
 | Pod restarting | technical | change in container restarts by service, 10 min | > 0 | S7 (manual) |
+| Camera inspection slowing the line | technical | `avg(last_10m)` of `avg:comfuel.step.duration{step:vision.checks}` by plant,line | warn > 530 ms, crit > 580 ms (normal about 330 ms, baseline 10 min max 496 ms) | S3 (manual) |
 | Barcode mismatches spiking | technical | log count `@error.kind:SerialBarcodeMismatch` by plant,line, 30 min | >= 3 | S3 (manual) |
 
 The business ones show on the Plant Operations dashboard (monitor summary filtered on `audience:business`).
@@ -95,6 +96,17 @@ Sparse metrics (late shipments, downtime, jams, deadlocks, lock waits, error cou
 | S8 app broken | error rate on quality-orchestrator only (pods stayed healthy) |
 | S6 retention gap | Audit records not archived (fort-wayne: warn after 2 skipped runs, alert after 3) |
 | S2 blip (27 s) | nothing (as intended) |
+| S3 bad release (Dec 26, `vision-gateway 2.4.1` commit) | Camera inspection slowing the line (toledo line-2 only, about 10 min after rollout), completion warn at toledo |
+
+### Demo: camera app alert to root cause (S3)
+
+1. Before the demo (about 12 minutes ahead): `make demo-clean`, then `make release-bad`. Flux rolls vision-gateway to 2.4.1 within a minute.
+2. Show the alert: **[ComFuel] Camera inspection slowing the line: toledo line-2**. Its message is the walkthrough.
+3. Application Layer dashboard filtered to toledo / line-2: vision.checks is the slow step; holds at serial.barcode.match appear on this line only.
+4. Traces: `service:quality-orchestrator operation_name:tank.complete @plant:toledo @line:line-2`. A held tank's barcode span carries SerialBarcodeMismatch; its vision-gateway spans are tagged `version:2.4.1`.
+5. Release comparison: SerialBarcodeMismatch by version, plant and line points at 2.4.1 on toledo line-2. The deployment marker ("New APM Deployment Version: 2.4.1") lines up with the start. Overall vision-gateway p95 barely moves because only one line of six is affected: a good point about per-line signals.
+6. Logs from the trace: `camera_calibration_stale`, only from 2.4.1 on toledo line-2. Root cause: the release ships a stale camera calibration.
+7. Fix live: `make release-good` (rolls back and disables S3). The monitor recovers within about 10 minutes. Then `make autopilot-on`.
 
 "Label printer falling behind" was added after the S4 run (the original ribbon-based monitor could not fire because S4 jams at 12% ribbon); its threshold sits between the baseline max (3) and the S4 values (24, then 38).
 
