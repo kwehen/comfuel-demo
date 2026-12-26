@@ -100,10 +100,17 @@ spec:
               cpu: 500m
               memory: 1Gi
           volumeMounts:
-            - name: config
+            # Writable config dir (the runner creates credentials/ there); config.yaml comes from the Secret.
+            - name: config-dir
               mountPath: /etc/dd-action-runner/config
+            - name: config
+              mountPath: /etc/dd-action-runner/config/config.yaml
+              subPath: config.yaml
               readOnly: true
       volumes:
+        - name: config-dir
+          emptyDir:
+            sizeLimit: 16Mi
         - name: config
           secret:
             secretName: comfuel-par-config

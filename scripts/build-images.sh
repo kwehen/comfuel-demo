@@ -4,6 +4,7 @@
 #   APP_VERSION  version for all services except vision-gateway and chaos-controller (default 1.0.0)
 #   CHAOS_VERSION  chaos-controller version (default 1.1.0, the autopilot release)
 #   DB_API_VERSION correlation-db-api version (default 1.0.1, stronger S2 lock contention)
+#   PRINTER_VERSION label-printer-sim version (default 1.0.1, a spooler restart clears the S4 fault)
 # vision-gateway is always built twice from the same source: 2.4.0 (good) and 2.4.1 (S3 regression).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,6 +12,7 @@ REGISTRY="${REGISTRY:-comfuel}"
 APP_VERSION="${APP_VERSION:-1.0.0}"
 CHAOS_VERSION="${CHAOS_VERSION:-1.1.0}"
 DB_API_VERSION="${DB_API_VERSION:-1.0.1}"
+PRINTER_VERSION="${PRINTER_VERSION:-1.0.1}"
 GIT_COMMIT_SHA="$(git rev-parse --verify -q HEAD || echo unknown)"
 SERVICES="quality-orchestrator image-store correlation-db-api label-printer-sim plc-sim reporting-service retention-job load-generator chaos-controller"
 
@@ -26,6 +28,7 @@ for svc in ${ONLY:-$SERVICES}; do
     vision-gateway) continue ;;
     chaos-controller) build "$svc" "$CHAOS_VERSION" ;;
     correlation-db-api) build "$svc" "$DB_API_VERSION" ;;
+    label-printer-sim) build "$svc" "$PRINTER_VERSION" ;;
     *) build "$svc" "$APP_VERSION" ;;
   esac
 done

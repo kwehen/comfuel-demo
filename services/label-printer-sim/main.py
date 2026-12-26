@@ -8,7 +8,9 @@ Ribbon and label stock drain slowly and are swapped on a schedule. Under S4
 printer toledo-line1-p2 drains fast, its queue grows, then it jams: that
 raises PrinterJam, logs printer_jam and marks toledo line-1 down through the
 orchestrator control endpoint. POST /printers/{id}/fix or /spooler-restart
-clears it.
+clears it, and also clears the S4 fault for the rest of that S4 run (so the
+printer stays fixed after a Datadog Workflow restarts its spooler); the fault
+returns the next time S4 is switched on.
 """
 import logging
 import random
@@ -43,6 +45,7 @@ C_JAM = Counter("comfuel_printer_jam", "Printer jams since process start", LABEL
 G_UP = Gauge("comfuel_printer_up", "1 when the printer is reachable and not jammed", LABELS, registry=REG)
 
 _lock = threading.Lock()
+_s4 = {"active": False, "serviced": False}  # serviced: S4 printer restarted/fixed during this S4 run
 PRINTERS = {}
 for _plant in ALL_PLANTS:
     for _ln in (1, 2):
@@ -104,7 +107,7 @@ def _tick_printer(p: dict, s4: bool) -> bool:
     if p["state"] in ("jam", "offline"):
         p["queue_depth"] += random.randint(0, 2)
         return False
-    fast = s4 and p["printer_id"] == S4_PRINTER
+    fast = s4 and p["printer_id"] == S4_PRINTER and not _s4["serviced"]
     p["ribbon_pct"] = max(0.0, p["ribbon_pct"] - (random.uniform(2.0, 3.0) if fast else random.uniform(0.02, 0.06)))
     p["label_stock_pct"] = max(0.0, p["label_stock_pct"] - random.uniform(0.03, 0.08))
     p["queue_depth"] = p["queue_depth"] + random.randint(1, 3) if fast else random.randint(0, 4)
@@ -134,6 +137,8 @@ def _ticker() -> None:
         s4 = chaos.enabled("S4")
         jammed = []
         with _lock:
+            if s4 != _s4["active"]:  # a new S4 run starts with the fault in place
+                _s4.update(active=s4, serviced=False)
             for p in PRINTERS.values():
                 if _tick_printer(p, s4):
                     jammed.append(dict(p))
@@ -184,6 +189,8 @@ def _restore(printer_id: str, action: str, refill: bool) -> dict:
             # A spooler restart clears the queue; the operator also re-seats the ribbon.
             p["ribbon_pct"] = max(p["ribbon_pct"], 60.0)
         p["queue_depth"], p["state"] = 0, "ready"
+        if printer_id == S4_PRINTER and _s4["active"]:
+            _s4["serviced"] = True
         _export(p)
         snapshot = dict(p)
     log_event(log, logging.INFO, f"printer_{action}", **_labels(snapshot), was_jammed=was_jammed)
