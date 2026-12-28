@@ -13,6 +13,7 @@ data:
   CHAOS_URL: http://chaos-controller:8080
   CHAOS_POLL_SECONDS: "5"
   VISION_URL: http://vision-gateway:8080
+  VISION_CANARY_URL: http://vision-gateway-canary:8080  # S3: toledo line-2 only, see quality-orchestrator
   IMAGE_STORE_URL: http://image-store:8080
   CORRELATION_URL: http://correlation-db-api:8080
   ORCHESTRATOR_URL: http://quality-orchestrator:8080

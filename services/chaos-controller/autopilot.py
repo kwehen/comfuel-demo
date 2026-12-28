@@ -1,7 +1,7 @@
 """Autopilot: failures that happen on their own during demo time.
 
-One incident at a time, picked at random from AUTOPILOT_SCENARIOS (S3 and S7
-are never automatic), never the same scenario twice in a row. The gap to the
+One incident at a time, picked at random from AUTOPILOT_SCENARIOS (S7 is
+never automatic), never the same scenario twice in a row. The gap to the
 next incident is measured from the end of the previous one. Between
 incidents, short blips of S1, S2 or S8 add a handful of real errors without
 taking a line down.
@@ -25,13 +25,14 @@ from datetime import datetime, timezone
 
 log = logging.getLogger("chaos-controller.autopilot")
 
-AUTOMATIC = ("S1", "S2", "S4", "S5", "S6", "S8")  # S3 (bad release) and S7 (OOMKill) stay manual
+AUTOMATIC = ("S1", "S2", "S3", "S4", "S5", "S6", "S8")  # S7 (OOMKill) stays manual
 BLIP_SCENARIOS = ("S1", "S2", "S8")
 S4 = "S4"
 # Incident duration range per scenario, in seconds. Reasoning is in the README (Autopilot section).
 DURATIONS = {
     "S1": (240, 420),   # uploads stall 8-25 s; hold-only lines stop after 60 s
     "S2": (240, 420),   # lock waits within 30 s; held tanks then line-down
+    "S3": (900, 1200),  # canary doubles vision.checks; the 10 min avg passes 580 ms after about 8 min
     "S4": (300, 360),   # jam after 50-150 s at a 5 s printer tick, then 2+ min of line down
     "S5": (600, 900),   # drift about 5%/min: 10-15 min reaches 1.5-1.7x cycle time
     "S6": (960, 1200),  # retention runs every 5 min: at least 3 skipped runs

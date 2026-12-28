@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/name: chaos-controller
     tags.datadoghq.com/env: demo
     tags.datadoghq.com/service: chaos-controller
-    tags.datadoghq.com/version: "1.1.0"
+    tags.datadoghq.com/version: "1.2.0"
     comfuel.io/apm: enabled
 spec:
   replicas: 1
@@ -21,7 +21,7 @@ spec:
         app.kubernetes.io/name: chaos-controller
         tags.datadoghq.com/env: demo
         tags.datadoghq.com/service: chaos-controller
-        tags.datadoghq.com/version: "1.1.0"
+        tags.datadoghq.com/version: "1.2.0"
         # Tracing is configured with ddtrace-run in the image; keep cluster SSI from injecting a second tracer.
         admission.datadoghq.com/enabled: "false"
       annotations:
@@ -38,7 +38,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: chaos-controller
-          image: comfuel/chaos-controller:1.1.0
+          image: comfuel/chaos-controller:1.2.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -52,7 +52,7 @@ spec:
             - name: DD_SERVICE
               value: chaos-controller
             - name: DD_VERSION
-              value: "1.1.0"
+              value: "1.2.0"
             - name: DD_ENTITY_ID
               valueFrom:
                 fieldRef:
@@ -73,7 +73,7 @@ spec:
             - name: AUTOPILOT_ENABLED
               value: "true"
             - name: AUTOPILOT_SCENARIOS
-              value: S1,S2,S4,S5,S6,S8
+              value: S1,S2,S3,S4,S5,S6,S8
             - name: AUTOPILOT_GAP_MIN_SECONDS
               value: "1200"
             - name: AUTOPILOT_GAP_MAX_SECONDS
@@ -84,7 +84,7 @@ spec:
               value: "360"
             # Per-scenario incident durations (min-max); these win over the generic range above.
             - name: AUTOPILOT_DURATIONS
-              value: S1=240-420,S2=240-420,S4=300-360,S5=600-900,S6=960-1200,S8=240-420
+              value: S1=240-420,S2=240-420,S3=900-1200,S4=300-360,S5=600-900,S6=960-1200,S8=240-420
             - name: AUTOPILOT_BLIPS_ENABLED
               value: "true"
             - name: AUTOPILOT_BLIP_SCENARIOS

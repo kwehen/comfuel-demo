@@ -15,6 +15,7 @@ resources:
   - image-prune.yaml
   - services/chaos-controller.yaml
   - services/vision-gateway.yaml
+  - services/vision-gateway-canary.yaml
   - services/quality-orchestrator.yaml
   - services/image-store.yaml
   - services/correlation-db-api.yaml

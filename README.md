@@ -35,6 +35,7 @@ it, see [Deviations from the spec](#deviations-from-the-spec).
 flowchart LR
   LG[load-generator x3<br/>one per plant] -->|POST /tanks/complete| QO[quality-orchestrator x2]
   QO -->|1 vision.checks<br/>2 serial.barcode.match| VG[vision-gateway<br/>2.4.0 / 2.4.1]
+  QO -.->|S3 on: toledo line-2 only| VGC[vision-gateway-canary<br/>2.4.1]
   QO -->|3 image.upload| IS[image-store<br/>HTTP + TCP 2121]
   IS -->|S3 API| MINIO[(MinIO)]
   QO -->|4 log.write| AUD[audit file] --> SHIP[audit-shipper sidecar<br/>source:comfuel-audit]
@@ -246,7 +247,7 @@ All targets default to `DEPLOY_MODE=gitops` (homelab). Add `DEPLOY_MODE=kubectl`
 | `make seed` | Re-run the seed-history Job (skips if already seeded) |
 | `make smoke` | Local docker compose integration test |
 | `make check-manifests` | Render overlays and check Pod Security "restricted" |
-| `make s1` ... `make s8` | Enable a scenario (s3 is the bad release) |
+| `make s1` ... `make s8` | Enable a scenario (s3 is the full bad release plus the S3 switch) |
 | `make scenario ID=S5 ACTION=disable` | Toggle any scenario |
 | `make clear` | Return every scenario to baseline |
 | `make fix-printer` | The site lead fixes printer toledo-line1-p2 |
@@ -262,7 +263,8 @@ image tag, `DD_VERSION`, and the `tags.datadoghq.com/version` label on the
 Deployment and pod template), commits and pushes. Flux rolls it out within about
 a minute, which is the Deployment Tracking demo. In kubectl mode it uses
 `kubectl set image`, `kubectl set env`, `kubectl label` and a pod template label
-patch.
+patch. Neither path touches the `vision-gateway-canary` Deployment, which always
+runs 2.4.1 (see S3 below).
 
 ## Scenario cheat sheet
 
@@ -274,7 +276,7 @@ everything to baseline.
 |---|---|---|---|
 | S1 FTP/image upload degradation | `make s1` | image-store latency jumps to 8 to 25 s. `ImageUploadTimeout` issues appear in Error Tracking with `image.upload.retry` span events. `comfuel.tank.hold{step:image.upload}` rises and the completion rate falls to roughly 40 percent. Lines may flap to stopped. | 1 to 2 min |
 | S2 DB lock contention | `make s2` | A "batch reconciler" holds an EXCLUSIVE lock on `tank_correlation` for 4 to 10 s at a time (`S2_LOCK_HOLD_MIN/MAX_SECONDS`), longer than the 3 s `DB_LOCK_TIMEOUT_MS`, so roughly 40% of correlation writes fail. DBM shows lock waits and blocking queries, with occasional deadlocks. `correlation.txn` p95 goes from about 40 ms to several seconds. `CorrelationTxnFailed` issues appear and tanks are held at step 5. | 30 s |
-| S3 Bad release | `make release-bad` (or `make s3`) | Deployment Tracking shows vision-gateway 2.4.1. Only toledo line-2 regresses: `SerialBarcodeMismatch` rate about 8 percent, `/checks` latency more than doubles (sleep plus CPU burn, visible in the profiler), and `camera_calibration_stale` warnings appear. | Flux sync plus rollout, 1 to 2 min |
+| S3 Bad release | Canary: `make scenario ID=S3 ACTION=enable` or autopilot. Full rollout: `make release-bad` (or `make s3`) | Deployment Tracking shows vision-gateway 2.4.1 (as a second version next to 2.4.0 during the canary). Only toledo line-2 regresses: `SerialBarcodeMismatch` rate about 8 percent, `/checks` latency more than doubles (sleep plus CPU burn, visible in the profiler), and `camera_calibration_stale` warnings appear. | Flux sync plus rollout, 1 to 2 min |
 | S4 Label printer failure | `make s4` | The time series `comfuel.printer.ribbon_pct{printer_id:toledo-line1-p2}` drains and `comfuel.printer.queue_depth` grows. The printer then jams: a `PrinterJam` error and a `printer_jam` log, then `comfuel.line.state{plant:toledo,line:line-1}` drops to 0 and `comfuel.line.downtime_seconds{cause:printer_jam}` accrues. `make fix-printer` (or a Datadog Workflow calling `POST /printers/toledo-line1-p2/spooler-restart` on chaos-controller) clears it. | 2 to 3 min to jam |
 | S5 PLC drift | `make s5` | `comfuel.plc.cycle_time_seconds` drifts upward (about 5 percent per minute, capped at 1.8x) and the weld zone temperature rises with it. `comfuel.plc.fault_code` shows 217, 304 or 512 intermittently. Good for anomaly or forecast monitors. | Gradual, 5+ min |
 | S6 Retention gap | `make s6` | retention-job silently skips fort-wayne. `comfuel.retention.lag_records{plant:fort-wayne}` and `oldest_record_age_days` grow every run, while the other plants stay flat. | One CronJob run (5 min) |
@@ -282,20 +284,36 @@ everything to baseline.
 | S8 Host green, app broken | `make s8` | The orchestrator returns 500 `WorkflowStateCorrupted` for 10 percent of requests while pod CPU and memory stay normal. APM error rate and Error Tracking catch it; infrastructure metrics do not. | 30 s |
 | Clear | `make clear` | Every scenario off. The S4 printer is fixed and lines recover on the next good tank. | Under 2 min |
 
-S3 note: the regression is baked into the 2.4.1 image (build arg `APP_VERSION`).
-The S3 toggle in chaos-controller is informational only, so the presenter
-can show it in the scenario list.
+S3 note: the regression is baked into the 2.4.1 image (build arg `APP_VERSION`)
+and only shows on toledo line-2. S3 can happen two ways:
+
+- Canary (the S3 switch, used by autopilot). A second Deployment,
+  `vision-gateway-canary`, always runs one replica of 2.4.1 with the same
+  `DD_SERVICE=vision-gateway` and its own Service, so the `vision-gateway`
+  Service never sends it traffic. While S3 is enabled, quality-orchestrator
+  sends both vision calls for toledo line-2 tanks (`CANARY_PLANT` /
+  `CANARY_LINE`) to `VISION_CANARY_URL`; every other line stays on the stable
+  release. The step spans carry `vision.route:canary` or `vision.route:stable`.
+  Both versions run at once, so Datadog sees 2.4.1 as a new version of
+  vision-gateway next to 2.4.0. Disabling S3 sends toledo line-2 back to stable
+  within one chaos poll (5 s).
+- Full rollout: `make release-bad` rolls the whole `vision-gateway` Deployment
+  to 2.4.1 (a git commit in gitops mode). `make release-good` rolls it back and
+  disables S3. With 2.4.1 everywhere the S3 switch changes nothing for the
+  camera calls, since both routes run the same release.
 
 ## Autopilot (built-in intermittent failures)
 
-chaos-controller 1.1.0 runs an autopilot so failures happen on their own while
+chaos-controller 1.2.0 runs an autopilot so failures happen on their own while
 the demo environment sits idle. It is on by default and switchable at runtime.
 It only flips the same scenario switches the presenter uses, so every service
 sees it through `GET /scenarios` as usual.
 
 What it does:
-- Incidents: one at a time, picked at random from S1, S2, S4, S5, S6 and S8,
-  never the same scenario twice in a row. S3 and S7 are never automatic. The
+- Incidents: one at a time, picked at random from S1, S2, S3, S4, S5, S6 and
+  S8, never the same scenario twice in a row. S3 runs as the canary (toledo
+  line-2 on vision-gateway 2.4.1, see the S3 note above); it never touches the
+  stable Deployment. S7 is never automatic. The
   gap to the next incident is 20 to 40 minutes (about 30 on average; set in the
   base manifest; the code default is 15 to 25), counted
   from the end of the previous one.
@@ -324,6 +342,7 @@ the services do:
 |---|---|---|
 | S1 | 4 to 7 min | Uploads stall 8 to 25 s and most attempts exceed the 12 s client timeout, so about half the tanks are held from the first minute. 4+ minutes gives clear hold counts and time for a hold-only line to pass the 60 s rule. |
 | S2 | 4 to 7 min | Lock waits start within one poll. Same reasoning as S1 for holds and line-down. |
+| S3 | 15 to 20 min | The canary roughly doubles vision.checks on toledo line-2 (about 330 ms to about 650 ms). "Camera inspection slowing the line" alerts on a 10 minute average above 580 ms, which the line crosses about 8 minutes in, so 15 to 20 minutes gives several minutes of alert. The average then needs up to 10 minutes after the end to recover. S3 is never a blip. |
 | S4 | 5 to 6 min | At the 5 s printer tick the queue grows 1 to 3 per tick and the printer jams at 30, so the jam comes 50 to 150 s in (the ribbon drains 2 to 3 percent per tick as well). 5 minutes leaves at least about 2.4 minutes of line down even in the slowest case. At the end autopilot calls the printer fix, as `make clear` does, and the line comes back. |
 | S5 | 10 to 15 min | Drift grows 0.2 to 0.6 percent per 5 s tick, about 5 percent per minute, so 10 to 15 minutes reaches 1.5 to 1.7 times the normal cycle time (cap 1.8). It relaxes within about a minute after. |
 | S6 | 16 to 20 min | retention-job runs every 5 minutes, so this covers at least 3 skipped runs and fort-wayne lag grows visibly. |
@@ -335,10 +354,10 @@ their defaults in `k8s/base/services/chaos-controller.yaml`):
 | Variable | Default | Meaning |
 |---|---|---|
 | `AUTOPILOT_ENABLED` | `true` | Start with autopilot on |
-| `AUTOPILOT_SCENARIOS` | `S1,S2,S4,S5,S6,S8` | Incident pool (S3 and S7 are dropped if listed) |
+| `AUTOPILOT_SCENARIOS` | `S1,S2,S3,S4,S5,S6,S8` | Incident pool (S7 is dropped if listed) |
 | `AUTOPILOT_GAP_MIN_SECONDS` / `_MAX_SECONDS` | `1200` / `2400` (code default `900` / `1500`) | Gap from the end of one incident to the start of the next |
 | `AUTOPILOT_DURATION_MIN_SECONDS` / `_MAX_SECONDS` | `180` / `360` | Fallback duration for a scenario without its own range |
-| `AUTOPILOT_DURATIONS` | `S1=240-420,S2=240-420,S4=300-360,S5=600-900,S6=960-1200,S8=240-420` | Per-scenario ranges in seconds |
+| `AUTOPILOT_DURATIONS` | `S1=240-420,S2=240-420,S3=900-1200,S4=300-360,S5=600-900,S6=960-1200,S8=240-420` | Per-scenario ranges in seconds |
 | `AUTOPILOT_BLIPS_ENABLED` | `true` | Blips on or off |
 | `AUTOPILOT_BLIP_SCENARIOS` | `S1,S2,S8` | Blip pool (only these three are allowed) |
 | `AUTOPILOT_BLIP_MIN_SECONDS` / `_MAX_SECONDS` | `300` / `600` | Time between blips |
@@ -455,7 +474,7 @@ Notable events: `tank_completed`, `tank_hold`, `step_failed`, `line_down`,
 | Service | Datadog features exercised |
 |---|---|
 | quality-orchestrator | APM distributed traces with manual business spans and span events, Error Tracking (5 step exception classes plus `WorkflowStateCorrupted`), DogStatsD custom metrics, log and trace correlation, audit logs with their own source for a dedicated index and archive, Continuous Profiler, runtime metrics, Unified Service Tagging, USM |
-| vision-gateway | APM, Deployment Tracking (2.4.0 to 2.4.1), Error Tracking (`SerialBarcodeMismatch`), Continuous Profiler (CPU burn in 2.4.1), Watchdog/APM latency comparison by version |
+| vision-gateway | APM, Deployment Tracking (2.4.0 to 2.4.1, or both side by side during the S3 canary), Error Tracking (`SerialBarcodeMismatch`), Continuous Profiler (CPU burn in 2.4.1), Watchdog/APM latency comparison by version |
 | image-store | APM including botocore S3 spans to MinIO, Error Tracking (`ImageUploadTimeout`), DogStatsD, Synthetics HTTP and TCP (2121) targets |
 | correlation-db-api | APM psycopg spans, Database Monitoring (slow queries, explain plans, lock waits and deadlocks under S2), DogStatsD line metrics, `line_down`/`line_up` log events |
 | label-printer-sim | OpenMetrics autodiscovery, Error Tracking (`PrinterJam`), APM, a Workflow Automation target (`spooler-restart` through chaos-controller) |
@@ -627,10 +646,16 @@ It proves that:
   end events for the incident only, and leaves nothing enabled when switched off;
 - OpenMetrics output is valid;
 - TCP 2121 answers;
+- with S3 enabled, toledo line-2 tanks go to the 2.4.1 canary (vision-gateway
+  spans at 2.4.1, `vision.route:canary`, vision.checks about twice as slow,
+  `camera_calibration_stale` logged by the canary) while other lines stay on
+  2.4.0, and disabling S3 sends the line back to stable;
 - vision-gateway 2.4.1 regresses only on toledo line-2.
 
 Unit tests for the autopilot scheduler run on the host with pytest:
-`python -m pytest services/chaos-controller/test_autopilot.py`.
+`python -m pytest services/chaos-controller/test_autopilot.py`. The
+orchestrator canary routing test needs ddtrace and FastAPI, so it runs in the
+image (command in `services/quality-orchestrator/test_routing.py`).
 
 Images must be built first (`make build-homelab`). `KEEP=1 test/smoke.sh` leaves
 the stack up for poking around; `docker compose -f test/docker-compose.yml --profile jobs down -v` removes it.
@@ -685,7 +710,7 @@ speeds things up for the test: a 1 s printer and PLC tick, a 2 s chaos poll,
 | Traefik Ingress or NodePort | k3s: NodePorts. Homelab: MetalLB LoadBalancer Services sharing 10.0.4.91. | TCP 2121 needs no ingress TCP routes; the homelab has MetalLB. |
 | Secrets from a Kubernetes Secret (`secret.example.yaml`) | k3s: `make secrets` with random values. Homelab: ExternalSecrets from Vault. | No secret values in git. |
 | `make build` imports into k3s | Kept. `make build-homelab push` builds and pushes Harbor images in gitops mode. | Homelab uses a registry. |
-| Version switch as a Helm/Kustomize value or Make target | One file `k8s/overlays/homelab/vision-gateway-version.yaml`. `make release-bad/good` edits, commits and pushes (gitops), or uses `kubectl set image/env` and `label` (kubectl mode). | Deployment Tracking through Flux. |
+| Version switch as a Helm/Kustomize value or Make target | One file `k8s/overlays/homelab/vision-gateway-version.yaml`. `make release-bad/good` edits, commits and pushes (gitops), or uses `kubectl set image/env` and `label` (kubectl mode). A separate `vision-gateway-canary` Deployment (2.4.1) lets the S3 switch and autopilot run the bad release on toledo line-2 without a commit. | Deployment Tracking through Flux. |
 | Each service under about 300 lines | Shared code in `services/common/comfuel_common` (logging, metrics, chaos, DB). Each Dockerfile uses `services/` as build context. | Keeps services short and telemetry identical. |
 | Audit logs "tagged `source:comfuel-audit`" | Written to a file and shipped by an `audit-shipper` sidecar whose log annotation sets the source. Lines also include `ddsource` and `log_type`. | A container's log source is set per container, so a separate container is the reliable way to get a separate source. |
 | OpenMetrics annotation with `"metrics": [".*"]` | Explicit metric list with renames (`comfuel.printer.*`, `comfuel.plc.*`), including both counter name forms. | Keeps the check bounded and the names readable. |

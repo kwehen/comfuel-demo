@@ -9,8 +9,11 @@ resources:
   - external-secrets.yaml
   - loadbalancers.yaml
   - private-action-runner.yaml
-# vision-gateway is not listed: its full image reference lives in vision-gateway-version.yaml.
+# vision-gateway (stable) gets its full image reference from vision-gateway-version.yaml, so this
+# comfuel/vision-gateway entry only maps the 2.4.1 canary (vision-gateway-canary).
 images:
+  - name: comfuel/vision-gateway
+    newName: registry.home.kamau.cloud/comfuel/vision-gateway
   - name: comfuel/chaos-controller
     newName: registry.home.kamau.cloud/comfuel/chaos-controller
   - name: comfuel/quality-orchestrator

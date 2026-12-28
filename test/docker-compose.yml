@@ -24,6 +24,7 @@ x-dd-env: &dd-env
   MINIO_ROOT_PASSWORD: smoke-only-minio-password
   S3_ENDPOINT: http://minio:9000
   VISION_URL: http://vision-gateway:8080
+  VISION_CANARY_URL: http://vision-gateway-canary:8080
   IMAGE_STORE_URL: http://image-store:8080
   CORRELATION_URL: http://correlation-db-api:8080
   ORCHESTRATOR_URL: http://quality-orchestrator:8080
@@ -102,13 +103,13 @@ services:
 
   chaos-controller:
     <<: *py
-    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/chaos-controller:1.1.0
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/chaos-controller:1.2.0
     # Autopilot stays off so it cannot disturb the scenario checks; the smoke test
     # switches it on near the end with these tiny blip timings.
     environment:
       <<: *dd-env
       DD_SERVICE: chaos-controller
-      DD_VERSION: 1.1.0
+      DD_VERSION: 1.2.0
       AUTOPILOT_ENABLED: "false"
       AUTOPILOT_BLIP_MIN_SECONDS: "3"
       AUTOPILOT_BLIP_MAX_SECONDS: "5"
@@ -119,6 +120,12 @@ services:
     <<: *py
     image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/vision-gateway:${VISION_VERSION:-2.4.0}
     environment: {<<: *dd-env, DD_SERVICE: vision-gateway, DD_VERSION: "${VISION_VERSION:-2.4.0}"}
+
+  # S3 canary (k8s vision-gateway-canary): same service, 2.4.1, used for toledo line-2 while S3 is on.
+  vision-gateway-canary:
+    <<: *py
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/vision-gateway:2.4.1
+    environment: {<<: *dd-env, DD_SERVICE: vision-gateway, DD_VERSION: "2.4.1"}
 
   correlation-db-api:
     <<: *py
@@ -140,8 +147,8 @@ services:
 
   quality-orchestrator:
     <<: *py
-    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/quality-orchestrator:1.0.1
-    environment: {<<: *dd-env, DD_SERVICE: quality-orchestrator, DD_VERSION: 1.0.1, AUDIT_LOG_PATH: /audit/audit.log}
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/quality-orchestrator:1.0.2
+    environment: {<<: *dd-env, DD_SERVICE: quality-orchestrator, DD_VERSION: 1.0.2, AUDIT_LOG_PATH: /audit/audit.log}
     volumes: ["audit:/audit"]
 
   audit-shipper:

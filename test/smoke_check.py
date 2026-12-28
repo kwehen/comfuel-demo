@@ -4,6 +4,8 @@
   smoke_check.py logs STATE   log/trace correlation and audit lines (logs piped on stdin)
   smoke_check.py s3           vision-gateway 2.4.1 regression (after the image is swapped)
 
+The S3 canary (chaos S3 on: toledo line-2 goes to vision-gateway-canary 2.4.1) is checked in run and logs.
+
 Prints PASS/FAIL per assertion and exits non-zero on any failure.
 """
 import json
@@ -20,7 +22,9 @@ TA, SD = "http://testagent:8126", "http://statsd:8080"
 ORCH, CHAOS = "http://quality-orchestrator:8080", "http://chaos-controller:8080"
 CORR, PRINTER = "http://correlation-db-api:8080", "http://label-printer-sim:8080"
 VISION, REPORT = "http://vision-gateway:8080", "http://reporting-service:8080"
-SERVICES = {"chaos-controller": CHAOS, "vision-gateway": VISION, "quality-orchestrator": ORCH,
+CANARY = "http://vision-gateway-canary:8080"
+SERVICES = {"chaos-controller": CHAOS, "vision-gateway": VISION, "vision-gateway-canary": CANARY,
+            "quality-orchestrator": ORCH,
             "image-store": "http://image-store:8080", "correlation-db-api": CORR, "label-printer-sim": PRINTER,
             "plc-sim": "http://plc-sim:8080", "reporting-service": REPORT, "load-generator": "http://load-generator:8080"}
 STEPS = ("vision.checks", "serial.barcode.match", "image.upload", "log.write", "correlation.txn")
@@ -204,6 +208,55 @@ def scenario_s2() -> None:
           f"baseline p95={p95(base):.0f}ms S2 p95={p95(durs):.0f}ms")
 
 
+def vision_trail(tank_ids: list) -> list:
+    """(vision.route tag, vision-gateway span versions) per tank, from the APM test agent."""
+    spans = all_spans()
+    out = []
+    for tid in tank_ids:
+        trace = {s["trace_id"] for s in spans if s.get("meta", {}).get("tank_id") == tid}
+        mine = [s for s in spans if s["trace_id"] in trace]
+        routes = {s["meta"].get("vision.route") for s in mine if s["service"] == "quality-orchestrator"
+                  and s["name"] in ("vision.checks", "serial.barcode.match")}
+        versions = {s["meta"].get("version") for s in mine if s["service"] == "vision-gateway"}
+        out.append((routes, versions))
+    return out
+
+
+def scenario_s3_canary(state: dict) -> None:
+    """Chaos S3 on: toledo line-2 goes to the 2.4.1 canary, every other line stays on 2.4.0."""
+    t0 = time.time()
+    chaos("enable", "S3")
+    canary = [new_tank("toledo", "line-2") for _ in range(12)]
+    stable = [new_tank("kalamazoo", "line-2") for _ in range(12)] + [new_tank("toledo", "line-1") for _ in range(4)]
+    post_many(canary + stable, 8)
+    state["canary"] = [t["tank_id"] for t in canary]
+    time.sleep(4)
+    trail = wait_for(lambda: (lambda r: r if all(v for _, v in r) else None)(
+        vision_trail([t["tank_id"] for t in canary + stable])), 30, 2) or []
+    on_canary, on_stable = trail[:len(canary)], trail[len(canary):]
+    check("S3 canary: toledo line-2 traces have vision.route=canary and vision-gateway version 2.4.1",
+          bool(on_canary) and all(r == {"canary"} and v == {"2.4.1"} for r, v in on_canary), str(on_canary[:3]))
+    check("S3 canary: other lines stay on vision.route=stable and 2.4.0",
+          bool(on_stable) and all(r == {"stable"} and v == {"2.4.0"} for r, v in on_stable), str(on_stable[:3]))
+    durs = {}
+    for p in packets(t0):
+        if p["name"] == "comfuel.step.duration" and p["tags"].get("step") == "vision.checks":
+            durs.setdefault((p["tags"]["plant"], p["tags"]["line"]), []).append(float(p["value"]))
+    mean = lambda xs: sum(xs) / len(xs) if xs else 0  # noqa: E731
+    bad = mean(durs.get(("toledo", "line-2"), []))
+    ok = mean([v for k, vs in durs.items() if k != ("toledo", "line-2") for v in vs])
+    check("S3 canary: vision.checks step duration roughly doubles on toledo line-2 only", bad > 1.6 * ok > 0,
+          f"toledo/line-2={bad:.0f}ms other lines={ok:.0f}ms")
+    chaos("disable", "S3")
+    back = [new_tank("toledo", "line-2") for _ in range(4)]
+    post_many(back, 4)
+    time.sleep(4)
+    trail = wait_for(lambda: (lambda r: r if all(v for _, v in r) else None)(
+        vision_trail([t["tank_id"] for t in back])), 30, 2) or []
+    check("S3 canary: after S3 is disabled toledo line-2 is back on stable 2.4.0",
+          bool(trail) and all(r == {"stable"} and v == {"2.4.0"} for r, v in trail), str(trail[:3]))
+
+
 def scenario_s4() -> None:
     t0 = time.time()
     chaos("enable", "S4")
@@ -283,6 +336,8 @@ def scenario_autopilot() -> None:
     check("autopilot: a blip starts and ends on its own",
           bool(blip) and blip["scenario"] in ("S1", "S2", "S8") and blip["end_reason"] == "completed",
           json.dumps(blip))
+    s7 = httpx.post(f"{CHAOS}/autopilot/trigger", params={"scenario": "S7"}, timeout=10)
+    check("autopilot: trigger rejects S7 (manual only)", s7.status_code == 400, s7.text[:200])
     resp = httpx.post(f"{CHAOS}/autopilot/trigger", params={"scenario": "S8", "duration_seconds": 6}, timeout=10)
     started = resp.status_code == 200 and resp.json()["kind"] == "incident"
     enabled = {s["id"] for s in httpx.get(f"{CHAOS}/scenarios").json()["scenarios"] if s["enabled"]}
@@ -303,6 +358,10 @@ def scenario_autopilot() -> None:
                               and sp.get("meta", {}).get("end_reason") == "completed"], 20, 2) or []
     check("autopilot: autopilot.incident span covers the incident",
           any(sp["resource"] == "S8" and sp["duration"] >= 5e9 for sp in spans), f"{len(spans)} spans")
+    s3 = httpx.post(f"{CHAOS}/autopilot/trigger", params={"scenario": "S3", "duration_seconds": 120}, timeout=10)
+    enabled = {s["id"] for s in httpx.get(f"{CHAOS}/scenarios").json()["scenarios"] if s["enabled"]}
+    check("autopilot: trigger accepts S3 (canary)", s3.status_code == 200 and s3.json()["scenario"] == "S3"
+          and enabled == {"S3"}, s3.text[:200])
     off = httpx.post(f"{CHAOS}/autopilot/disable", timeout=10).json()
     states = httpx.get(f"{CHAOS}/scenarios").json()["scenarios"]
     check("autopilot: disable ends everything it owned",
@@ -369,11 +428,11 @@ def phase_run() -> None:
     check("reporting-service /report/daily", httpx.get(f"{REPORT}/report/daily", timeout=60).status_code == 200)
     check_tcp()
     check_openmetrics()
-    for fn in (scenario_s1, scenario_s2, scenario_s4, scenario_s6, scenario_s8, scenario_clear,
+    for fn in (scenario_s1, scenario_s2, scenario_s3_canary, scenario_s4, scenario_s6, scenario_s8, scenario_clear,
                scenario_autopilot):
         print(f"--- {fn.__name__}", flush=True)
         try:
-            fn()
+            fn(state) if fn is scenario_s3_canary else fn()
         except Exception as exc:  # noqa: BLE001
             check(f"{fn.__name__} ran without exceptions", False, repr(exc))
     check_metrics()
@@ -417,6 +476,14 @@ def phase_logs(state: dict) -> None:
             and p.get("tank_id") == state["failed"]["tank_id"]]
     check("vision-gateway mismatch log joins the same trace",
           bool(vlog) and vlog[0].get("dd.trace_id") == state["failed"]["trace_hex"])
+    canary = [json.loads(ln) for ln in sections.get("vision-gateway-canary", []) if ln.startswith("{")]
+    stale = [p for p in canary if p.get("message") == "camera_calibration_stale"]
+    check("S3 canary: camera_calibration_stale logged by the canary (2.4.1, toledo line-2) for canary tanks",
+          bool(stale) and all(p.get("app_version") == "2.4.1" and p.get("version") == "2.4.1"
+                              and (p.get("plant"), p.get("line")) == ("toledo", "line-2") for p in stale)
+          and set(state.get("canary", [])) <= {p.get("tank_id") for p in stale}, f"{len(stale)} lines")
+    check("S3 canary: stable vision-gateway (2.4.0) logs no camera_calibration_stale",
+          not any(p.get("message") == "camera_calibration_stale" for p in vision))
     audit = [json.loads(ln) for ln in sections.get("audit-shipper", []) if ln.startswith("{")]
     mine = [a for a in audit if a.get("tank_id") == state["complete"]["tank_id"]]
     needed = {"tank_id", "serial_number", "plant", "line", "oem", "part_number", "step_results", "image_uris",

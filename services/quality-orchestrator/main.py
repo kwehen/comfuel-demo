@@ -7,6 +7,10 @@ Every step always runs (so a held tank still has full evidence) and each one
 is a child span of tank.complete. Any failure puts the tank on HOLD.
 
 Line state is owned by correlation-db-api (this service runs 2 replicas).
+
+S3 canary: while chaos S3 is enabled, tanks on CANARY_PLANT/CANARY_LINE send
+both vision calls to the vision-gateway 2.4.1 canary instead of the stable
+Service. Every other line keeps using the stable release.
 """
 import logging
 import random
@@ -30,6 +34,9 @@ from comfuel_common.web import make_app, run
 log = logging.getLogger("quality-orchestrator")
 
 VISION_URL = env_str("VISION_URL", "http://vision-gateway:8080")
+VISION_CANARY_URL = env_str("VISION_CANARY_URL", "http://vision-gateway-canary:8080")
+CANARY_PLANT = env_str("CANARY_PLANT", "toledo")
+CANARY_LINE = env_str("CANARY_LINE", "line-2")
 IMAGE_STORE_URL = env_str("IMAGE_STORE_URL", "http://image-store:8080")
 CORRELATION_URL = env_str("CORRELATION_URL", "http://correlation-db-api:8080")
 UPLOAD_TIMEOUT = env_float("UPLOAD_TIMEOUT_SECONDS", 12.0)
@@ -81,9 +88,20 @@ def _json(resp: httpx.Response) -> dict:
     return body if isinstance(body, dict) else {}
 
 
+def vision_route(plant: str, line: str, s3_enabled: bool) -> str:
+    """canary only while S3 is on and the tank is on the canary line; stable otherwise."""
+    return "canary" if s3_enabled and (plant, line) == (CANARY_PLANT, CANARY_LINE) else "stable"
+
+
+def _vision_url(tank: TankRequest) -> str:
+    route = vision_route(tank.plant, tank.line, chaos.enabled("S3"))
+    tracer.current_span().set_tag("vision.route", route)
+    return VISION_CANARY_URL if route == "canary" else VISION_URL
+
+
 def vision_checks(tank: TankRequest, ctx: dict) -> dict:
     try:
-        resp = _post(f"{VISION_URL}/checks", tank.model_dump())
+        resp = _post(f"{_vision_url(tank)}/checks", tank.model_dump())
         resp.raise_for_status()
     except httpx.HTTPError as exc:
         raise VisionCheckFailed(f"vision-gateway unavailable: {exc}") from exc
@@ -96,7 +114,7 @@ def vision_checks(tank: TankRequest, ctx: dict) -> dict:
 
 def barcode_match(tank: TankRequest, ctx: dict) -> dict:
     try:
-        resp = _post(f"{VISION_URL}/barcode/match", tank.model_dump())
+        resp = _post(f"{_vision_url(tank)}/barcode/match", tank.model_dump())
     except httpx.HTTPError as exc:
         raise SerialBarcodeMismatch(f"barcode service unavailable: {exc}") from exc
     body = _json(resp)

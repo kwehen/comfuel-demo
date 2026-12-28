@@ -28,7 +28,8 @@ S4_PRINTER = "toledo-line1-p2"
 SCENARIOS = {
     "S1": ("FTP/image upload degradation", "image-store adds 8-25 s delays and 30% timeouts"),
     "S2": ("DB lock contention", "competing writer locks tank_correlation; txn waits and deadlocks"),
-    "S3": ("Bad release", "informational: roll vision-gateway to 2.4.1 with make release-bad"),
+    "S3": ("Bad release", "routes toledo line-2 to the vision-gateway 2.4.1 canary "
+                                 "(make release-bad rolls out 2.4.1 everywhere)"),
     "S4": ("Label printer failure", "toledo-line1-p2 ribbon drains, queue grows, then jams"),
     "S5": ("PLC drift", "cycle time drifts upward and fault codes appear"),
     "S6": ("Retention gap", "retention-job silently skips fort-wayne"),

@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/name: quality-orchestrator
     tags.datadoghq.com/env: demo
     tags.datadoghq.com/service: quality-orchestrator
-    tags.datadoghq.com/version: "1.0.1"
+    tags.datadoghq.com/version: "1.0.2"
     comfuel.io/apm: enabled
 spec:
   replicas: 2
@@ -21,7 +21,7 @@ spec:
         app.kubernetes.io/name: quality-orchestrator
         tags.datadoghq.com/env: demo
         tags.datadoghq.com/service: quality-orchestrator
-        tags.datadoghq.com/version: "1.0.1"
+        tags.datadoghq.com/version: "1.0.2"
         # Tracing is configured with ddtrace-run in the image; keep cluster SSI from injecting a second tracer.
         admission.datadoghq.com/enabled: "false"
       annotations:
@@ -39,7 +39,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: quality-orchestrator
-          image: comfuel/quality-orchestrator:1.0.1
+          image: comfuel/quality-orchestrator:1.0.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -53,7 +53,7 @@ spec:
             - name: DD_SERVICE
               value: quality-orchestrator
             - name: DD_VERSION
-              value: "1.0.1"
+              value: "1.0.2"
             - name: DD_ENTITY_ID
               valueFrom:
                 fieldRef:
@@ -72,6 +72,11 @@ spec:
               value: "false"
             - name: AUDIT_LOG_PATH
               value: /audit/audit.log
+            # S3 canary: while S3 is enabled, this plant/line calls VISION_CANARY_URL (vision-gateway 2.4.1).
+            - name: CANARY_PLANT
+              value: toledo
+            - name: CANARY_LINE
+              value: line-2
           resources:
             requests:
               cpu: 25m

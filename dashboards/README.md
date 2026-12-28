@@ -79,8 +79,8 @@ Extra metric used: `comfuel.loadgen.response` (tags plant, status_class), which 
 | PLC cycle time anomaly | technical | `anomalies(..., 'basic', 3)` by plant,line, 80% of last 5 min above band | above band | S5 |
 | PLC cycle time drifting up | technical | `pct_change` of 5 min avg vs 30 min ago, by plant,line | warn > 8%, crit > 15% | S5 |
 | Pod restarting | technical | change in container restarts by service, 10 min | > 0 | S7 (manual) |
-| Camera inspection slowing the line | technical | `avg(last_10m)` of `avg:comfuel.step.duration{step:vision.checks}` by plant,line | warn > 530 ms, crit > 580 ms (normal about 330 ms, baseline 10 min max 496 ms) | S3 (manual) |
-| Barcode mismatches spiking | technical | log count `@error.kind:SerialBarcodeMismatch` by plant,line, 30 min | >= 3 | S3 (manual) |
+| Camera inspection slowing the line | technical | `avg(last_10m)` of `avg:comfuel.step.duration{step:vision.checks}` by plant,line | warn > 530 ms, crit > 580 ms (normal about 330 ms, baseline 10 min max 496 ms) | S3 (autopilot canary or manual) |
+| Barcode mismatches spiking | technical | log count `@error.kind:SerialBarcodeMismatch` by plant,line, 30 min | >= 3 | S3 (autopilot canary or manual) |
 
 The business ones show on the Plant Operations dashboard (monitor summary filtered on `audience:business`).
 
@@ -101,13 +101,18 @@ Sparse metrics (late shipments, downtime, jams, deadlocks, lock waits, error cou
 
 ### Demo: camera app alert to root cause (S3)
 
-1. Before the demo (about 12 minutes ahead): `make demo-clean`, then `make release-bad`. Flux rolls vision-gateway to 2.4.1 within a minute.
+The alert can come from two places, and the trail below is the same for both:
+
+- Autopilot (chaos-controller 1.2.0): an S3 incident routes toledo line-2 to the `vision-gateway-canary` Deployment (2.4.1) for 15 to 20 minutes. Nothing is committed and the stable Deployment stays on 2.4.0. The `ComFuel chaos: S3 started (autopilot)` event marks the start.
+- Manual full rollout: `make release-bad` rolls the whole vision-gateway Deployment to 2.4.1 (a commit, so Flux and Deployment Tracking show a rollout).
+
+1. Before the demo (about 12 minutes ahead): `make demo-clean`, then either `make release-bad` (Flux rolls vision-gateway to 2.4.1 within a minute) or `make autopilot-trigger ID=S3` (canary on toledo line-2 right away; autopilot itself stays off after `demo-clean`). If autopilot is on during the day, it may already have started S3 on its own.
 2. Show the alert: **[ComFuel] Camera inspection slowing the line: toledo line-2**. Its message is the walkthrough.
 3. Application Layer dashboard filtered to toledo / line-2: vision.checks is the slow step; holds at serial.barcode.match appear on this line only.
-4. Traces: `service:quality-orchestrator operation_name:tank.complete @plant:toledo @line:line-2`. A held tank's barcode span carries SerialBarcodeMismatch; its vision-gateway spans are tagged `version:2.4.1`.
-5. Release comparison: SerialBarcodeMismatch by version, plant and line points at 2.4.1 on toledo line-2. The deployment marker ("New APM Deployment Version: 2.4.1") lines up with the start. Overall vision-gateway p95 barely moves because only one line of six is affected: a good point about per-line signals.
+4. Traces: `service:quality-orchestrator operation_name:tank.complete @plant:toledo @line:line-2`. A held tank's barcode span carries SerialBarcodeMismatch; its vision-gateway spans are tagged `version:2.4.1`. During the canary the orchestrator step spans also carry `vision.route:canary` (other lines show `vision.route:stable` and vision-gateway `version:2.4.0`).
+5. Release comparison: SerialBarcodeMismatch by version, plant and line points at 2.4.1 on toledo line-2. The deployment marker ("New APM Deployment Version: 2.4.1") lines up with the start. During the canary both versions run at once, which is exactly what this section shows: 2.4.0 and 2.4.1 side by side, with only 2.4.1 regressing. Overall vision-gateway p95 barely moves because only one line of six is affected: a good point about per-line signals.
 6. Logs from the trace: `camera_calibration_stale`, only from 2.4.1 on toledo line-2. Root cause: the release ships a stale camera calibration.
-7. Fix live: `make release-good` (rolls back and disables S3). The monitor recovers within about 10 minutes. Then `make autopilot-on`.
+7. Fix live: `make release-good` (rolls back and disables S3), or for the canary `make scenario ID=S3 ACTION=disable` (toledo line-2 returns to 2.4.0 within 5 s; autopilot lets go of S3). Autopilot also ends its own canary when the incident's time is up. The monitor recovers within about 10 minutes. Then `make autopilot-on` if it was off.
 
 "Label printer falling behind" was added after the S4 run (the original ribbon-based monitor could not fire because S4 jams at 12% ribbon); its threshold sits between the baseline max (3) and the S4 values (24, then 38).
 

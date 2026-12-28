@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 export REGISTRY="${REGISTRY:-registry.home.kamau.cloud/comfuel}"
 DC=(docker compose -f docker-compose.yml)
 JOBS=(docker compose -f docker-compose.yml --profile jobs)
-PY_SERVICES="quality-orchestrator vision-gateway correlation-db-api image-store label-printer-sim plc-sim reporting-service chaos-controller load-generator retention-job"
+PY_SERVICES="quality-orchestrator vision-gateway vision-gateway-canary correlation-db-api image-store label-printer-sim plc-sim reporting-service chaos-controller load-generator retention-job"
 
 cleanup() {
   if [ "${KEEP:-0}" != 1 ]; then "${JOBS[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; fi
