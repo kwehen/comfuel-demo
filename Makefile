@@ -6,7 +6,6 @@
 
 DEPLOY_MODE ?= gitops
 APP_VERSION ?= 1.0.0
-CHAOS_VERSION ?= 1.1.0
 DD_SITE     ?= datadoghq.com
 NAMESPACE   := comfuel
 SERVICES    := chaos-controller vision-gateway quality-orchestrator image-store correlation-db-api \
@@ -37,7 +36,7 @@ lock: ## Re-resolve services/*/requirements.in into pinned requirements.txt (in 
 	scripts/lock-requirements.sh
 
 build: ## Build all images; in kubectl mode also import them into k3s containerd
-	REGISTRY=$(REGISTRY) APP_VERSION=$(APP_VERSION) CHAOS_VERSION=$(CHAOS_VERSION) scripts/build-images.sh
+	REGISTRY=$(REGISTRY) APP_VERSION=$(APP_VERSION) scripts/build-images.sh
 ifneq ($(DEPLOY_MODE),gitops)
 	@for svc in $(SERVICES); do \
 	  for img in $$(docker images --format '{{.Repository}}:{{.Tag}}' "$(REGISTRY)/$$svc"); do \
@@ -47,7 +46,7 @@ ifneq ($(DEPLOY_MODE),gitops)
 endif
 
 build-homelab: ## Build all images with the Harbor names (registry.home.kamau.cloud/comfuel/...)
-	REGISTRY=registry.home.kamau.cloud/comfuel APP_VERSION=$(APP_VERSION) CHAOS_VERSION=$(CHAOS_VERSION) scripts/build-images.sh
+	REGISTRY=registry.home.kamau.cloud/comfuel APP_VERSION=$(APP_VERSION) scripts/build-images.sh
 
 push: ## Push all images (both vision-gateway versions) to REGISTRY
 	@for svc in $(SERVICES); do \

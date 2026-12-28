@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # Builds every ComFuel image from services/ (shared build context).
-#   REGISTRY   image prefix, default comfuel (k3s). Homelab: registry.home.kamau.cloud/comfuel
-#   APP_VERSION  version for all services except vision-gateway and chaos-controller (default 1.0.0)
-#   CHAOS_VERSION  chaos-controller version (default 1.1.0, the autopilot release)
-#   DB_API_VERSION correlation-db-api version (default 1.0.1, stronger S2 lock contention)
-#   PRINTER_VERSION label-printer-sim version (default 1.0.1, a spooler restart clears the S4 fault)
+#   REGISTRY     image prefix, default comfuel (k3s). Homelab: registry.home.kamau.cloud/comfuel
+#   APP_VERSION  version for services not listed in services/versions.env (default 1.0.0)
+#   ONLY         space-separated subset of services to build
+# Per-service versions live in services/versions.env (one "service=version" per line); keep them in step
+# with the image tag, DD_VERSION and tags.datadoghq.com/version in k8s/base/services/<service>.yaml.
 # vision-gateway is always built twice from the same source: 2.4.0 (good) and 2.4.1 (S3 regression).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REGISTRY="${REGISTRY:-comfuel}"
 APP_VERSION="${APP_VERSION:-1.0.0}"
-CHAOS_VERSION="${CHAOS_VERSION:-1.1.0}"
-DB_API_VERSION="${DB_API_VERSION:-1.0.1}"
-PRINTER_VERSION="${PRINTER_VERSION:-1.0.1}"
 GIT_COMMIT_SHA="$(git rev-parse --verify -q HEAD || echo unknown)"
 SERVICES="quality-orchestrator image-store correlation-db-api label-printer-sim plc-sim reporting-service retention-job load-generator chaos-controller"
+
+version_of() { # service
+  local v
+  v="$(grep -E "^$1=" services/versions.env 2>/dev/null | cut -d= -f2 || true)"
+  echo "${v:-$APP_VERSION}"
+}
 
 build() { # service version
   echo ">> ${REGISTRY}/$1:$2"
@@ -24,13 +27,8 @@ build() { # service version
 }
 
 for svc in ${ONLY:-$SERVICES}; do
-  case "$svc" in
-    vision-gateway) continue ;;
-    chaos-controller) build "$svc" "$CHAOS_VERSION" ;;
-    correlation-db-api) build "$svc" "$DB_API_VERSION" ;;
-    label-printer-sim) build "$svc" "$PRINTER_VERSION" ;;
-    *) build "$svc" "$APP_VERSION" ;;
-  esac
+  [ "$svc" = vision-gateway ] && continue
+  build "$svc" "$(version_of "$svc")"
 done
 if [ -z "${ONLY:-}" ] || [[ " ${ONLY} " == *" vision-gateway "* ]]; then
   build vision-gateway 2.4.0

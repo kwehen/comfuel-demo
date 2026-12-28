@@ -296,7 +296,8 @@ sees it through `GET /scenarios` as usual.
 What it does:
 - Incidents: one at a time, picked at random from S1, S2, S4, S5, S6 and S8,
   never the same scenario twice in a row. S3 and S7 are never automatic. The
-  gap to the next incident is 15 to 25 minutes (about 20 on average), counted
+  gap to the next incident is 20 to 40 minutes (about 30 on average; set in the
+  base manifest; the code default is 15 to 25), counted
   from the end of the previous one.
 - Blips: every 5 to 10 minutes, while no incident runs, S1, S2 or S8 is on for
   20 to 30 seconds. That gives a handful of real errors in Error Tracking and
@@ -335,7 +336,7 @@ their defaults in `k8s/base/services/chaos-controller.yaml`):
 |---|---|---|
 | `AUTOPILOT_ENABLED` | `true` | Start with autopilot on |
 | `AUTOPILOT_SCENARIOS` | `S1,S2,S4,S5,S6,S8` | Incident pool (S3 and S7 are dropped if listed) |
-| `AUTOPILOT_GAP_MIN_SECONDS` / `_MAX_SECONDS` | `900` / `1500` | Gap from the end of one incident to the start of the next |
+| `AUTOPILOT_GAP_MIN_SECONDS` / `_MAX_SECONDS` | `1200` / `2400` (code default `900` / `1500`) | Gap from the end of one incident to the start of the next |
 | `AUTOPILOT_DURATION_MIN_SECONDS` / `_MAX_SECONDS` | `180` / `360` | Fallback duration for a scenario without its own range |
 | `AUTOPILOT_DURATIONS` | `S1=240-420,S2=240-420,S4=300-360,S5=600-900,S6=960-1200,S8=240-420` | Per-scenario ranges in seconds |
 | `AUTOPILOT_BLIPS_ENABLED` | `true` | Blips on or off |

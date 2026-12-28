@@ -18,12 +18,13 @@ from datetime import datetime, timezone
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from ddtrace.trace import tracer
 from pydantic import BaseModel
 
 from comfuel_common.chaos import chaos
 from comfuel_common.config import env_float, env_int, env_str
-from comfuel_common.errors import ImageUploadTimeout
+from comfuel_common.errors import ImageStorageFull, ImageUploadTimeout
 from comfuel_common.logs import log_event
 from comfuel_common.metrics import metrics
 from comfuel_common.web import make_app, run
@@ -111,7 +112,15 @@ def _put_images(req: UploadRequest) -> list:
     uris = []
     for n in range(1, req.count + 1):
         key = f"{req.plant}/{req.line}/{now:%Y/%m/%d}/{req.tank_id}/img_{n:02d}.jpg"
-        s3.put_object(Bucket=BUCKET, Key=key, Body=os.urandom(IMAGE_SIZE), ContentType="image/jpeg")
+        try:
+            s3.put_object(Bucket=BUCKET, Key=key, Body=os.urandom(IMAGE_SIZE), ContentType="image/jpeg")
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "ClientError")
+            if code in ("XMinioStorageFull", "InsufficientStorage", "QuotaExceeded"):
+                raise ImageStorageFull(f"blob storage is full, write refused ({code})") from exc
+            raise ImageUploadTimeout(f"blob storage rejected the upload ({code})") from exc
+        except BotoCoreError as exc:
+            raise ImageUploadTimeout(f"blob storage unreachable: {exc}") from exc
         uris.append(f"s3://{BUCKET}/{key}")
     return uris
 
@@ -133,7 +142,12 @@ def upload(req: UploadRequest):
         log_event(log, logging.ERROR, "image_upload_timeout", exc=exc, tank_id=req.tank_id, plant=req.plant,
                   line=req.line, step="image.upload")
         raise
-    uris = _put_images(req)
+    try:
+        uris = _put_images(req)
+    except (ImageStorageFull, ImageUploadTimeout) as exc:
+        log_event(log, logging.ERROR, "image_upload_failed", exc=exc, tank_id=req.tank_id, plant=req.plant,
+                  line=req.line, step="image.upload")
+        raise
     metrics.increment("comfuel.images.uploaded", count, plant=req.plant, line=req.line)
     metrics.count("comfuel.images.upload_bytes", count * LOGICAL_SIZE, plant=req.plant, line=req.line)
     log_event(log, logging.INFO, "images_uploaded", tank_id=req.tank_id, plant=req.plant, line=req.line,

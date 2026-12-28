@@ -75,9 +75,9 @@ spec:
             - name: AUTOPILOT_SCENARIOS
               value: S1,S2,S4,S5,S6,S8
             - name: AUTOPILOT_GAP_MIN_SECONDS
-              value: "900"
+              value: "1200"
             - name: AUTOPILOT_GAP_MAX_SECONDS
-              value: "1500"
+              value: "2400"
             - name: AUTOPILOT_DURATION_MIN_SECONDS
               value: "180"
             - name: AUTOPILOT_DURATION_MAX_SECONDS

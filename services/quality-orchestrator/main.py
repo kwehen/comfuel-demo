@@ -72,6 +72,15 @@ def _post(url: str, payload: dict, timeout: float = None) -> httpx.Response:
     return http.post(url, json=payload, timeout=timeout or http.timeout)
 
 
+def _json(resp: httpx.Response) -> dict:
+    """Response body as a dict; {} when a dependency answers with non-JSON (e.g. a plain-text 500)."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
 def vision_checks(tank: TankRequest, ctx: dict) -> dict:
     try:
         resp = _post(f"{VISION_URL}/checks", tank.model_dump())
@@ -90,7 +99,7 @@ def barcode_match(tank: TankRequest, ctx: dict) -> dict:
         resp = _post(f"{VISION_URL}/barcode/match", tank.model_dump())
     except httpx.HTTPError as exc:
         raise SerialBarcodeMismatch(f"barcode service unavailable: {exc}") from exc
-    body = resp.json()
+    body = _json(resp)
     if resp.status_code == 409:
         raise SerialBarcodeMismatch(body.get("message", "serial/barcode mismatch"))
     resp.raise_for_status()
@@ -106,7 +115,7 @@ def _upload_once(tank: TankRequest) -> dict:
     except httpx.HTTPError as exc:
         raise ImageUploadTimeout(f"image-store unreachable: {exc}") from exc
     if resp.status_code >= 400:
-        raise ImageUploadTimeout(resp.json().get("message", f"image-store returned {resp.status_code}"))
+        raise ImageUploadTimeout(_json(resp).get("message", f"image-store returned {resp.status_code}"))
     return resp.json()
 
 
@@ -159,11 +168,15 @@ def correlation_txn(tank: TankRequest, ctx: dict) -> dict:
     except httpx.HTTPError as exc:
         raise CorrelationTxnFailed(f"correlation-db-api unreachable: {exc}") from exc
     if resp.status_code >= 400:
-        raise CorrelationTxnFailed(resp.json().get("message", f"correlation-db-api returned {resp.status_code}"))
+        raise CorrelationTxnFailed(_json(resp).get("message", f"correlation-db-api returned {resp.status_code}"))
     return resp.json()
 
 
 STEP_FUNCS = dict(zip(STEPS, (vision_checks, barcode_match, image_upload, log_write, correlation_txn)))
+# Any unexpected failure inside a step (bad response body, HTTP status error, client bug) still holds the
+# tank with that step's error class instead of surfacing as an HTTP 500 that loses the tank entirely.
+STEP_ERRORS = dict(zip(STEPS, (VisionCheckFailed, SerialBarcodeMismatch, ImageUploadTimeout, LogWriteError,
+                               CorrelationTxnFailed)))
 
 
 def run_step(step: str, tank: TankRequest, ctx: dict, tags: dict) -> None:
@@ -171,7 +184,12 @@ def run_step(step: str, tank: TankRequest, ctx: dict, tags: dict) -> None:
     with tracer.trace(step, resource=step) as span:
         span.set_tags({**tags, "step": step})
         try:
-            STEP_FUNCS[step](tank, ctx)
+            try:
+                STEP_FUNCS[step](tank, ctx)
+            except ComFuelError:
+                raise
+            except Exception as unexpected:  # noqa: BLE001 - see STEP_ERRORS
+                raise STEP_ERRORS[step](f"{step} failed: {type(unexpected).__name__}: {unexpected}") from unexpected
             ctx["results"][step] = "ok"
         except ComFuelError as exc:
             ctx["results"][step] = "fail"

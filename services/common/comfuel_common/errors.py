@@ -19,6 +19,12 @@ class ImageUploadTimeout(ComFuelError):
     status_code = 504
 
 
+class ImageStorageFull(ComFuelError):
+    """image-store: the blob store (MinIO, standing in for Azure Blob) refused the write."""
+
+    status_code = 507
+
+
 class LogWriteError(ComFuelError):
     status_code = 500
 
