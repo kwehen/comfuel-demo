@@ -12,6 +12,7 @@ resources:
   - config.yaml
   - postgres.yaml
   - minio.yaml
+  - image-prune.yaml
   - services/chaos-controller.yaml
   - services/vision-gateway.yaml
   - services/quality-orchestrator.yaml
