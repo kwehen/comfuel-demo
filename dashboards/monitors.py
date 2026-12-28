@@ -190,7 +190,9 @@ MONITORS = [
         "affected, which is why per-line signals matter.\n"
         "4. Logs from that trace: `service:vision-gateway camera_calibration_stale`, the new release ships "
         "a stale camera calibration for this line.\n"
-        "5. Fix: roll back to 2.4.0 (`make release-good`); this monitor recovers within about 10 minutes.\n"
+        "5. Fix: if the span shows `vision.route: canary`, only this line was on the 2.4.1 canary: stop the "
+        "canary (`make scenario ID=S3 ACTION=disable`, or let it end). If every line runs 2.4.1, roll back with "
+        "`make release-good`. Either way this monitor recovers within about 10 minutes.\n"
         "{{/is_alert}}\n{{#is_warning}}Camera checks on {{plant.name}} {{line.name}} are slowing "
         "({{value}} ms).{{/is_warning}}\n{{#is_recovery}}Camera checks on {{plant.name}} {{line.name}} are back "
         "to normal.{{/is_recovery}}\n\nDashboard: " + TECH + "\n\n" + NOTIFY,
