@@ -12,6 +12,7 @@ metadata:
     tags.datadoghq.com/env: demo
     tags.datadoghq.com/service: image-prune
     tags.datadoghq.com/version: "1.0.0"
+    comfuel.io/apm: enabled
 spec:
   schedule: "*/10 * * * *"
   concurrencyPolicy: Forbid
@@ -83,6 +84,25 @@ spec:
                 - configMapRef:
                     name: comfuel-config
               env:
+                # Unified Service Tagging, same as every ComFuel pod (the script itself is not traced).
+                - name: DD_ENV
+                  value: demo
+                - name: DD_SERVICE
+                  value: image-prune
+                - name: DD_VERSION
+                  value: "1.0.0"
+                - name: DD_ENTITY_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.uid
+                - name: DD_LOGS_INJECTION
+                  value: "true"
+                - name: DD_RUNTIME_METRICS_ENABLED
+                  value: "true"
+                - name: DD_PROFILING_ENABLED
+                  value: "true"
+                - name: DD_TRACE_SAMPLE_RATE
+                  value: "1.0"
                 - name: IMAGE_RETENTION_HOURS
                   value: "6"
                 - name: MINIO_ROOT_USER
