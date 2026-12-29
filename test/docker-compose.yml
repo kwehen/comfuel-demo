@@ -147,8 +147,8 @@ services:
 
   quality-orchestrator:
     <<: *py
-    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/quality-orchestrator:1.0.2
-    environment: {<<: *dd-env, DD_SERVICE: quality-orchestrator, DD_VERSION: 1.0.2, AUDIT_LOG_PATH: /audit/audit.log}
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/quality-orchestrator:1.0.3
+    environment: {<<: *dd-env, DD_SERVICE: quality-orchestrator, DD_VERSION: 1.0.3, AUDIT_LOG_PATH: /audit/audit.log}
     volumes: ["audit:/audit"]
 
   audit-shipper:
@@ -176,11 +176,11 @@ services:
 
   load-generator:
     <<: *py
-    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/load-generator:1.0.0
+    image: ${REGISTRY:-registry.home.kamau.cloud/comfuel}/load-generator:1.0.1
     environment:
       <<: *dd-env
       DD_SERVICE: load-generator
-      DD_VERSION: 1.0.0
+      DD_VERSION: 1.0.1
       TANKS_PER_MINUTE: "10"
       REPORT_EVERY_N_TANKS: "3"
       DAILY_REPORT_SECONDS: "20"

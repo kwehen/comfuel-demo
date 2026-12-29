@@ -11,7 +11,7 @@ from main import TankRequest, vision_route
 
 def tank(plant: str, line: str) -> TankRequest:
     return TankRequest(tank_id="TK-1", serial_number="CF-1", barcode_serial="CF-1", plant=plant, line=line,
-                       oem="oem-b", part_number="PN-B-2040")
+                       oem="gm", part_number="PN-B-2040")
 
 
 def test_canary_only_when_s3_on_and_line_matches():

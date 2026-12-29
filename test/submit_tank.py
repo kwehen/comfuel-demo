@@ -6,7 +6,7 @@ import urllib.request
 import uuid
 
 tank = {"tank_id": f"TK-{uuid.uuid4().hex[:12]}", "serial_number": "CF-TEST-1", "barcode_serial": "CF-TEST-1",
-        "plant": "toledo", "line": "line-1", "oem": "oem-a", "part_number": "pn-a-1100", "shift": "shift-1"}
+        "plant": "toledo", "line": "line-1", "oem": "ford", "part_number": "PN-A-1100", "shift": "shift-1"}
 req = urllib.request.Request("http://quality-orchestrator:8080/tanks/complete", data=json.dumps(tank).encode(),
                              headers={"Content-Type": "application/json"}, method="POST")
 try:

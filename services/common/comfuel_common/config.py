@@ -11,11 +11,11 @@ VERSION = os.getenv("DD_VERSION", "0.0.0")
 
 ALL_PLANTS = ("toledo", "fort-wayne", "kalamazoo")
 ALL_LINES = ("line-1", "line-2")
-OEMS = ("oem-a", "oem-b", "oem-c")
+OEMS = ("ford", "gm", "stellantis")  # demo customers (was oem-a, oem-b, oem-c before Dec 29)
 PART_NUMBERS = {
-    "oem-a": ("PN-A-1100", "PN-A-1250"),
-    "oem-b": ("PN-B-2040", "PN-B-2075"),
-    "oem-c": ("PN-C-3300", "PN-C-3310"),
+    "ford": ("PN-A-1100", "PN-A-1250"),
+    "gm": ("PN-B-2040", "PN-B-2075"),
+    "stellantis": ("PN-C-3300", "PN-C-3310"),
 }
 SHIFTS = ("shift-1", "shift-2", "shift-3")
 PLANT_CODES = {"toledo": "TOL", "fort-wayne": "FTW", "kalamazoo": "KAL"}

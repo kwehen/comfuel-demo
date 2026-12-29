@@ -24,6 +24,16 @@ DEPLOY_EVENTS = [{"q": "source:change_tracking service:vision-gateway"}]
 
 GREEN, YELLOW, RED = "white_on_green", "white_on_yellow", "white_on_red"
 
+# Display names for tag values (Datadog lowercases tag values; query tables relabel tag columns).
+def _names(mapping):
+    return [{"match": {"type": "is", "value": k}, "replace": {"type": "all", "with": v}} for k, v in mapping.items()]
+
+
+OEM_IN = "oem IN (ford,gm,stellantis)"  # hides the pre-Dec 29 oem-a/b/c series while they age out
+OEM_NAMES = _names({"ford": "Ford", "gm": "GM", "stellantis": "Stellantis"})
+PLANT_NAMES = _names({"toledo": "Toledo", "fort-wayne": "Fort Wayne", "kalamazoo": "Kalamazoo"})
+LINE_NAMES = _names({"line-1": "Line 1", "line-2": "Line 2"})
+
 # ---------------------------------------------------------------- helpers
 def cf(*rules):
     return [{"comparator": c, "value": v, "palette": p} for c, v, p in rules]
@@ -197,12 +207,10 @@ def business():
                  mq("c", f"sum:comfuel.loadgen.response{{{BP},status_class:5xx}} by {{plant}}.as_count()")],
                 fml("100 * a / (b + default_zero(c))", "Completion %", "percent",
                     cf((">=", 99, GREEN), (">=", 95, YELLOW), ("<", 95, RED))), w=3, order="asc"),
-        table("Line status right now", [mq("a", line_state, "last")],
-              [fml("a", "Status", conditional=cf((">=", 1, GREEN), ("<", 1, RED)))], w=3,
-              text_formats=[[{"match": {"type": "is", "value": "1"}, "replace": {"type": "all", "with": "Running"},
-                              "palette": GREEN},
-                             {"match": {"type": "is", "value": "0"}, "replace": {"type": "all", "with": "Stopped"},
-                              "palette": RED}]]),
+        table("Line status right now (1 = running, 0 = stopped)", [mq("a", line_state, "last")],
+              [fml("a", "Running (1) / Stopped (0)", conditional=cf((">=", 1, GREEN), ("<", 1, RED)))], w=3,
+              # text_formats relabel the tag columns (plant, line), not the values
+              text_formats=[PLANT_NAMES, LINE_NAMES]),
     ])
 
     causes = [("image.upload", "Image storage"), ("correlation.txn", "Quality database"),
@@ -226,13 +234,16 @@ def business():
             "show_error_budget": True, "view_mode": "overall", "global_time_target": "0"}
            if SLO_ID else note("SLO not created yet", w=4, h=3))
     d = group("Customer and contract risk", "vivid_purple", [
-        toplist("Late shipments by customer (OEM) · goal 0, act at 6+",
-                [mq("a", f"sum:comfuel.shipment.late{{{BPO}}} by {{oem}}.as_count()")],
-                fml("a", "Late shipments", conditional=cf(("<", 1, GREEN), ("<", 6, YELLOW), (">=", 6, RED))), w=4),
-        toplist("Tanks on hold by customer (OEM)",
-                [mq("a", f"sum:comfuel.tank.started{{{B}}} by {{oem}}.as_count()"),
-                 mq("b", f"sum:comfuel.tank.completed{{{B}}} by {{oem}}.as_count()")],
-                fml("clamp_min(a - b, 0)", "Tanks on hold"), w=4),
+        table("Customer impact by OEM",
+              [mq("a", f"sum:comfuel.tank.started{{{B},{OEM_IN}}} by {{oem}}.as_count()"),
+               mq("b", f"sum:comfuel.tank.completed{{{B},{OEM_IN}}} by {{oem}}.as_count()"),
+               mq("c", f"sum:comfuel.shipment.late{{{BPO},{OEM_IN}}} by {{oem}}.as_count()")],
+              [fml("clamp_min(a - b, 0)", "Tanks on hold",
+                   conditional=cf(("<=", 0, GREEN), ("<=", 10, YELLOW), (">", 10, RED))),
+               fml("default_zero(c)", "Late shipments",
+                   conditional=cf(("<", 1, GREEN), ("<", 6, YELLOW), (">=", 6, RED))),
+               fml(f"clamp_min(a - b, 0) * {TANK_REVENUE}", "Revenue at risk (est.)", "dollar")],
+              w=8, text_formats=[OEM_NAMES]),
         W(slo, 4, 3) if SLO_ID else slo,
     ])
 
@@ -289,7 +300,8 @@ def business():
                        "Engineers drill down on the ComFuel Application Layer dashboard. (demo:comfuel)",
         "layout_type": "ordered", "reflow_type": "fixed",
         "tags": ["team:sales-engineering"],
-        "template_variables": tvars("plant", "line", "oem"),
+        "template_variables": [tv if tv["name"] != "oem" else {**tv, "available_values": ["ford", "gm", "stellantis"]}
+                               for tv in tvars("plant", "line", "oem")],
         "widgets": pack([a, b, c, d, e, f, g]),
     }
 

@@ -56,7 +56,7 @@ def new_tank(plant="kalamazoo", line="line-1", mismatch=False) -> dict:
     serial = f"CF-SMK{line[-1]}-{uuid.uuid4().hex[:10].upper()}"
     return {"tank_id": f"TK-smoke-{uuid.uuid4().hex[:10]}", "serial_number": serial,
             "barcode_serial": serial + ("X" if mismatch else ""), "plant": plant, "line": line,
-            "oem": "oem-b", "part_number": "PN-B-2040", "shift": "shift-2"}
+            "oem": "gm", "part_number": "PN-B-2040", "shift": "shift-2"}
 
 
 def post_tank(tank: dict) -> httpx.Response:

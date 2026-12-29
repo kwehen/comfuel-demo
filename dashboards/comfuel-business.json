@@ -18,7 +18,11 @@
     {
       "name": "oem",
       "prefix": "oem",
-      "available_values": [],
+      "available_values": [
+        "ford",
+        "gm",
+        "stellantis"
+      ],
       "default": "*"
     }
   ],
@@ -50,7 +54,7 @@
               "width": 12,
               "height": 1
             },
-            "id": 3170646154416250
+            "id": 291234022772112
           },
           {
             "definition": {
@@ -92,7 +96,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 3068281325518346
+            "id": 7559847891931925
           },
           {
             "definition": {
@@ -163,7 +167,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 257800535783899
+            "id": 1996827109390674
           },
           {
             "definition": {
@@ -217,7 +221,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 4460628701354098
+            "id": 1423392961586602
           },
           {
             "definition": {
@@ -276,7 +280,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 928028803513357
+            "id": 2001832982515833
           },
           {
             "definition": {
@@ -330,7 +334,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 7297032378007871
+            "id": 8489673600362022
           },
           {
             "definition": {
@@ -395,7 +399,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 4473115283113449
+            "id": 6436171252635055
           },
           {
             "definition": {
@@ -449,7 +453,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 2561256614672944
+            "id": 6457543905805768
           }
         ]
       },
@@ -459,7 +463,7 @@
         "width": 12,
         "height": 6
       },
-      "id": 547320308596502
+      "id": 7142524027046066
     },
     {
       "definition": {
@@ -519,7 +523,7 @@
               "width": 6,
               "height": 3
             },
-            "id": 1110876746862793
+            "id": 1104492575161539
           },
           {
             "definition": {
@@ -609,12 +613,12 @@
               "width": 3,
               "height": 3
             },
-            "id": 7074845812303747
+            "id": 2866805794611504
           },
           {
             "definition": {
               "type": "query_table",
-              "title": "Line status right now",
+              "title": "Line status right now (1 = running, 0 = stopped)",
               "title_size": "16",
               "title_align": "left",
               "requests": [
@@ -631,7 +635,7 @@
                   "formulas": [
                     {
                       "formula": "a",
-                      "alias": "Status",
+                      "alias": "Running (1) / Stopped (0)",
                       "conditional_formats": [
                         {
                           "comparator": ">=",
@@ -661,24 +665,54 @@
                       {
                         "match": {
                           "type": "is",
-                          "value": "1"
+                          "value": "toledo"
                         },
                         "replace": {
                           "type": "all",
-                          "with": "Running"
-                        },
-                        "palette": "white_on_green"
+                          "with": "Toledo"
+                        }
                       },
                       {
                         "match": {
                           "type": "is",
-                          "value": "0"
+                          "value": "fort-wayne"
                         },
                         "replace": {
                           "type": "all",
-                          "with": "Stopped"
+                          "with": "Fort Wayne"
+                        }
+                      },
+                      {
+                        "match": {
+                          "type": "is",
+                          "value": "kalamazoo"
                         },
-                        "palette": "white_on_red"
+                        "replace": {
+                          "type": "all",
+                          "with": "Kalamazoo"
+                        }
+                      }
+                    ],
+                    [
+                      {
+                        "match": {
+                          "type": "is",
+                          "value": "line-1"
+                        },
+                        "replace": {
+                          "type": "all",
+                          "with": "Line 1"
+                        }
+                      },
+                      {
+                        "match": {
+                          "type": "is",
+                          "value": "line-2"
+                        },
+                        "replace": {
+                          "type": "all",
+                          "with": "Line 2"
+                        }
                       }
                     ]
                   ]
@@ -692,7 +726,7 @@
               "width": 3,
               "height": 3
             },
-            "id": 6588810446427193
+            "id": 7107847218182079
           }
         ]
       },
@@ -702,7 +736,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 8322300769172268
+      "id": 2166546350991088
     },
     {
       "definition": {
@@ -771,7 +805,7 @@
               "width": 4,
               "height": 3
             },
-            "id": 2962692034676097
+            "id": 871603411708534
           },
           {
             "definition": {
@@ -873,7 +907,7 @@
               "width": 5,
               "height": 3
             },
-            "id": 7385847154931319
+            "id": 8006608971223279
           },
           {
             "definition": {
@@ -894,7 +928,7 @@
               "width": 3,
               "height": 3
             },
-            "id": 8334407329849122
+            "id": 7528005468912306
           }
         ]
       },
@@ -904,7 +938,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 5488400686066531
+      "id": 4026855982656170
     },
     {
       "definition": {
@@ -916,8 +950,8 @@
         "widgets": [
           {
             "definition": {
-              "type": "toplist",
-              "title": "Late shipments by customer (OEM) \u00b7 goal 0, act at 6+",
+              "type": "query_table",
+              "title": "Customer impact by OEM",
               "title_size": "16",
               "title_align": "left",
               "requests": [
@@ -927,13 +961,46 @@
                     {
                       "data_source": "metrics",
                       "name": "a",
-                      "query": "sum:comfuel.shipment.late{env:demo,$plant,$oem} by {oem}.as_count()",
+                      "query": "sum:comfuel.tank.started{env:demo,$plant,$line,$oem,oem IN (ford,gm,stellantis)} by {oem}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "b",
+                      "query": "sum:comfuel.tank.completed{env:demo,$plant,$line,$oem,oem IN (ford,gm,stellantis)} by {oem}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "c",
+                      "query": "sum:comfuel.shipment.late{env:demo,$plant,$oem,oem IN (ford,gm,stellantis)} by {oem}.as_count()",
                       "aggregator": "sum"
                     }
                   ],
                   "formulas": [
                     {
-                      "formula": "a",
+                      "formula": "clamp_min(a - b, 0)",
+                      "alias": "Tanks on hold",
+                      "conditional_formats": [
+                        {
+                          "comparator": "<=",
+                          "value": 0,
+                          "palette": "white_on_green"
+                        },
+                        {
+                          "comparator": "<=",
+                          "value": 10,
+                          "palette": "white_on_yellow"
+                        },
+                        {
+                          "comparator": ">",
+                          "value": 10,
+                          "palette": "white_on_red"
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "default_zero(c)",
                       "alias": "Late shipments",
                       "conditional_formats": [
                         {
@@ -951,15 +1018,21 @@
                           "value": 6,
                           "palette": "white_on_red"
                         }
-                      ],
-                      "limit": {
-                        "count": 10,
-                        "order": "desc"
+                      ]
+                    },
+                    {
+                      "formula": "clamp_min(a - b, 0) * 220",
+                      "alias": "Revenue at risk (est.)",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "dollar"
+                        }
                       }
                     }
                   ],
                   "sort": {
-                    "count": 10,
+                    "count": 50,
                     "order_by": [
                       {
                         "type": "formula",
@@ -967,85 +1040,52 @@
                         "order": "desc"
                       }
                     ]
-                  }
+                  },
+                  "text_formats": [
+                    [
+                      {
+                        "match": {
+                          "type": "is",
+                          "value": "ford"
+                        },
+                        "replace": {
+                          "type": "all",
+                          "with": "Ford"
+                        }
+                      },
+                      {
+                        "match": {
+                          "type": "is",
+                          "value": "gm"
+                        },
+                        "replace": {
+                          "type": "all",
+                          "with": "GM"
+                        }
+                      },
+                      {
+                        "match": {
+                          "type": "is",
+                          "value": "stellantis"
+                        },
+                        "replace": {
+                          "type": "all",
+                          "with": "Stellantis"
+                        }
+                      }
+                    ]
+                  ]
                 }
               ],
-              "style": {
-                "display": {
-                  "type": "stacked",
-                  "legend": "automatic"
-                },
-                "palette": "dog_classic"
-              }
+              "has_search_bar": "never"
             },
             "layout": {
               "x": 0,
               "y": 0,
-              "width": 4,
+              "width": 8,
               "height": 3
             },
-            "id": 4173180752857356
-          },
-          {
-            "definition": {
-              "type": "toplist",
-              "title": "Tanks on hold by customer (OEM)",
-              "title_size": "16",
-              "title_align": "left",
-              "requests": [
-                {
-                  "response_format": "scalar",
-                  "queries": [
-                    {
-                      "data_source": "metrics",
-                      "name": "a",
-                      "query": "sum:comfuel.tank.started{env:demo,$plant,$line,$oem} by {oem}.as_count()",
-                      "aggregator": "sum"
-                    },
-                    {
-                      "data_source": "metrics",
-                      "name": "b",
-                      "query": "sum:comfuel.tank.completed{env:demo,$plant,$line,$oem} by {oem}.as_count()",
-                      "aggregator": "sum"
-                    }
-                  ],
-                  "formulas": [
-                    {
-                      "formula": "clamp_min(a - b, 0)",
-                      "alias": "Tanks on hold",
-                      "limit": {
-                        "count": 10,
-                        "order": "desc"
-                      }
-                    }
-                  ],
-                  "sort": {
-                    "count": 10,
-                    "order_by": [
-                      {
-                        "type": "formula",
-                        "index": 0,
-                        "order": "desc"
-                      }
-                    ]
-                  }
-                }
-              ],
-              "style": {
-                "display": {
-                  "type": "stacked",
-                  "legend": "automatic"
-                },
-                "palette": "dog_classic"
-              }
-            },
-            "layout": {
-              "x": 4,
-              "y": 0,
-              "width": 4,
-              "height": 3
-            },
-            "id": 3269118963995900
+            "id": 8985924489019340
           },
           {
             "definition": {
@@ -1069,7 +1109,7 @@
               "width": 4,
               "height": 3
             },
-            "id": 7815764560633763
+            "id": 4525233952223262
           }
         ]
       },
@@ -1079,7 +1119,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 4312716435702277
+      "id": 5309354763170906
     },
     {
       "definition": {
@@ -1152,7 +1192,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 3083612576656981
+            "id": 6635987454954406
           },
           {
             "definition": {
@@ -1219,7 +1259,7 @@
               "width": 3,
               "height": 3
             },
-            "id": 8605410968370363
+            "id": 7870871686267693
           },
           {
             "definition": {
@@ -1272,7 +1312,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 4615639946437902
+            "id": 2694593539803974
           },
           {
             "definition": {
@@ -1322,7 +1362,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 4366799470232961
+            "id": 8404401061557857
           }
         ]
       },
@@ -1332,7 +1372,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 8839947115813790
+      "id": 1376470083589585
     },
     {
       "definition": {
@@ -1389,7 +1429,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 2141671465524124
+            "id": 148001917525948
           },
           {
             "definition": {
@@ -1450,7 +1490,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 6727405856925550
+            "id": 6419765854588797
           },
           {
             "definition": {
@@ -1499,7 +1539,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 4445780569230129
+            "id": 3669822935163960
           },
           {
             "definition": {
@@ -1521,7 +1561,7 @@
               "width": 3,
               "height": 2
             },
-            "id": 4561810106478931
+            "id": 3750343877418610
           }
         ]
       },
@@ -1531,7 +1571,7 @@
         "width": 12,
         "height": 3
       },
-      "id": 2465332213738301
+      "id": 1634304487609032
     },
     {
       "definition": {
@@ -1565,7 +1605,7 @@
               "width": 12,
               "height": 3
             },
-            "id": 660975257576303
+            "id": 7048758237394861
           }
         ]
       },
@@ -1575,7 +1615,7 @@
         "width": 12,
         "height": 4
       },
-      "id": 7559208264238882
+      "id": 5942389144135067
     }
   ],
   "experience_type": "default",
