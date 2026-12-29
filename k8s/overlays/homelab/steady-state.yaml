@@ -1,0 +1,15 @@
+# Steady state (Dec 28): the plant runs with no injected failures until Kwesi says otherwise.
+# Autopilot defaults to OFF so a chaos-controller restart cannot bring incidents back.
+# To restore the demo behaviour, remove this patch and the "baseline failure rates" patch in kustomization.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaos-controller
+spec:
+  template:
+    spec:
+      containers:
+        - name: chaos-controller
+          env:
+            - name: AUTOPILOT_ENABLED
+              value: "false"
