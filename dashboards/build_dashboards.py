@@ -157,6 +157,10 @@ BPO = "env:demo,$plant,$oem"          # shipment.late carries plant and oem
 REJ = f"sum:comfuel.loadgen.response{{{BP},status_class:5xx}}.as_count()"  # requests the system rejected (S8)
 
 
+# First-pass completion = completed / (completed + held + rejected). completed and held are recorded when a tank
+# finishes, so short windows are not skewed by started/completed counts arriving a few seconds apart (started-based
+# math dipped to ~91% and rose above 100% with zero real holds). The hold metric has no oem tag, so with an OEM
+# filter the held count is plant/line-wide.
 def business():
     started = f"sum:comfuel.tank.started{{{B}}}.as_count()"
     completed = f"sum:comfuel.tank.completed{{{B}}}.as_count()"
@@ -172,8 +176,8 @@ def business():
              f"${TANK_REVENUE} revenue per tank); replace them with your own numbers.", w=12, h=1),
         qv("Tanks completed", [mq("a", completed)], fml("a", "Tanks completed"), bg=True),
         qv("First-pass completion · goal 99%+",
-           [mq("a", completed), mq("b", started), mq("c", REJ)],
-           fml("100 * a / (b + default_zero(c))", "Completion rate", "percent",
+           [mq("a", completed), mq("b", f"sum:comfuel.tank.hold{{{BPL}}}.as_count()"), mq("c", REJ)],
+           fml("100 * a / (a + default_zero(b) + default_zero(c))", "Completion rate", "percent",
                cf((">=", 99, GREEN), (">=", 95, YELLOW), ("<", 95, RED))), precision=1),
         qv("Lines stopped right now · goal 0",
            [mq("a", line_state, "last")],
@@ -203,9 +207,9 @@ def business():
            [fml("a", "Tanks completed")], w=6, display="bars", events=True),
         toplist("First-pass completion by plant, worst first · goal 99%+",
                 [mq("a", f"sum:comfuel.tank.completed{{{B}}} by {{plant}}.as_count()"),
-                 mq("b", f"sum:comfuel.tank.started{{{B}}} by {{plant}}.as_count()"),
+                 mq("b", f"sum:comfuel.tank.hold{{{BPL}}} by {{plant}}.as_count()"),
                  mq("c", f"sum:comfuel.loadgen.response{{{BP},status_class:5xx}} by {{plant}}.as_count()")],
-                fml("100 * a / (b + default_zero(c))", "Completion %", "percent",
+                fml("100 * a / (a + default_zero(b) + default_zero(c))", "Completion %", "percent",
                     cf((">=", 99, GREEN), (">=", 95, YELLOW), ("<", 95, RED))), w=3, order="asc"),
         table("Line status right now (1 = running, 0 = stopped)", [mq("a", line_state, "last")],
               [fml("a", "Running (1) / Stopped (0)", conditional=cf((">=", 1, GREEN), ("<", 1, RED)))], w=3,

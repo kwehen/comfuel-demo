@@ -56,14 +56,17 @@ MONITORS = [
             "Line {{line.name}} at {{plant.name}} is running again.", BIZ),
         "business", {"critical": 1}, 1),
     mon("[ComFuel] First-pass completion below target: {{plant.name}}", "metric alert",
+        # completed / (completed + held): both are recorded when a tank finishes, so the ratio is not skewed by
+        # started and completed counts arriving through different agents a few seconds apart.
         "sum(last_15m):100 * sum:comfuel.tank.completed{env:demo} by {plant}.as_count() / "
-        "sum:comfuel.tank.started{env:demo} by {plant}.as_count() < 90",
+        "(sum:comfuel.tank.completed{env:demo} by {plant}.as_count() + "
+        "default_zero(sum:comfuel.tank.hold{env:demo} by {plant}.as_count())) < 90",
         msg("Only **{{value}}%** of tanks at **{{plant.name}}** passed all five quality steps in the last 15 minutes "
             "(target 99%).",
             "Every held tank is revenue at risk (estimated $220 per tank) and may turn into a late shipment.",
             f"Check which quality step is failing on the Application Layer dashboard ({TECH}).",
             "Completion at {{plant.name}} is back above target.", BIZ),
-        "business", {"critical": 90, "warning": 94}, 2),
+        "business", {"critical": 90, "warning": 94}, 2, evaluation_delay=120),
     mon("[ComFuel] Line downtime is costing money: {{plant.name}}", "metric alert",
         "sum(last_30m):default_zero(sum:comfuel.line.downtime_seconds{env:demo} by {plant}.as_count()) > 300",
         msg("**{{plant.name}}** lost **{{value}} seconds** of line time in the last 30 minutes.",
